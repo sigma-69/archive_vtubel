@@ -1,0 +1,53 @@
+import { Link, NavLink } from "react-router-dom";
+import { AuthMenu } from "@/components/AuthMenu";
+import { LanguageToggle } from "@/components/LanguageToggle";
+import { SealMonogram } from "@/components/icons/SealMonogram";
+import { GooeyBlurText } from "@/components/ui/GooeyBlurText";
+import { siteConfig } from "@/config/siteConfig";
+import { useI18n } from "@/i18n/I18nContext";
+import { cn } from "@/lib/utils";
+
+export function SiteHeader() {
+  const { t } = useI18n();
+  const links = [
+    { to: "/gallery", label: t.nav.gallery },
+    { to: "/upload", label: t.nav.upload },
+  ];
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--background)]/85 backdrop-blur-md">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-6 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:px-10">
+        <Link to="/" className="group flex items-center gap-2.5 justify-self-start shrink-0">
+          <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[var(--secondary)] text-[var(--primary)] transition-transform duration-200 group-hover:scale-105">
+            <SealMonogram className="h-4 w-4" />
+          </span>
+          <span className="font-serif-editorial text-2xl font-semibold tracking-tight text-[var(--foreground)]">
+            {siteConfig.brandName}
+          </span>
+        </Link>
+
+        <nav className="hidden items-center justify-center gap-7 justify-self-center text-xs font-medium sm:flex">
+          {links.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) =>
+                cn(
+                  "min-w-[74px] text-center transition-colors hover:text-[var(--foreground)]",
+                  isActive ? "text-[var(--foreground)]" : "text-[var(--muted-foreground)]"
+                )
+              }
+            >
+              <GooeyBlurText text={item.label} variant="ui" align="center" />
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="flex items-center justify-end gap-2 justify-self-end">
+          <AuthMenu />
+          <LanguageToggle />
+        </div>
+      </div>
+    </header>
+  );
+}
