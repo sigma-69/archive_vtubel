@@ -1,0 +1,21 @@
+﻿# Dependencies & builds
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Runtime database, uploads, and local credentials
+server/data/
+
+# Local showcase artwork assets (keep README template only)
+client/public/artworks/*
+!client/public/artworks/README.txt
+
+# Environment & logs
+.env
+.env.*
+!.env.example
+*.log
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
