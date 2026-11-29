@@ -1,0 +1,98 @@
+import fs from "node:fs";
+import path from "node:path";
+import express from "express";
+import helmet from "helmet";
+import type { AppConfig } from "./config.js";
+import { openDb } from "./db.js";
+import {
+  authenticate,
+  createLimiters,
+  csrfGuard,
+  errorHandler,
+  extraHeaders,
+  hostGuard,
+  noStore,
+  sendError,
+} from "./middleware.js";
+import { adminRoutes } from "./routes/admin.js";
+import { artistRoutes } from "./routes/artists.js";
+import { artworkRoutes, myArtworkRoutes } from "./routes/artworks.js";
+import { authRoutes } from "./routes/auth.js";
+import { mediaRoutes } from "./routes/media.js";
+import { purgeExpiredSessions } from "./sessions.js";
+
+export function createApp(config: AppConfig) {
+  const db = openDb(config.dataDir);
+  purgeExpiredSessions(db, config);
+  const purgeTimer = setInterval(() => purgeExpiredSessions(db, config), 60 * 60 * 1000);
+  purgeTimer.unref();
+
+  const limiters = createLimiters(config);
+  const app = express();
+  app.disable("x-powered-by");
+  app.set("trust proxy", config.trustProxy);
+
+  app.use(hostGuard(config));
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", "data:", "blob:"],
+          fontSrc: ["'self'", "data:"],
+          connectSrc: ["'self'"],
+          objectSrc: ["'none'"],
+          baseUri: ["'self'"],
+          formAction: ["'self'"],
+          frameAncestors: ["'none'"],
+          ...(config.isProd ? { upgradeInsecureRequests: [] } : {}),
+        },
+      },
+      crossOriginResourcePolicy: { policy: "same-origin" },
+      referrerPolicy: { policy: "no-referrer" },
+      strictTransportSecurity: config.isProd,
+    })
+  );
+  app.use(extraHeaders());
+
+  app.use("/api", noStore(), limiters.api);
+  app.use(express.json({ limit: "20kb", strict: true }));
+  app.use(authenticate(db, config));
+  app.use("/api", csrfGuard(config));
+
+  app.get("/api/health", (_req, res) => {
+    res.json({ status: "ok" });
+  });
+  app.use("/api/auth", authRoutes(db, config, limiters));
+  app.use("/api/artworks", artworkRoutes(db, config));
+  app.use("/api/artists", artistRoutes(db));
+  app.use("/api/me/artworks", myArtworkRoutes(db));
+  app.use("/api/admin", adminRoutes(db, config));
+  app.use("/media", mediaRoutes(db, config));
+
+  app.use("/api", (_req, res) => sendError(res, 404, "not_found", "Không tìm thấy đường dẫn."));
+
+  if (config.clientDistDir && fs.existsSync(config.clientDistDir)) {
+    const dist = config.clientDistDir;
+    app.use(express.static(dist, { dotfiles: "ignore", index: false }));
+    app.use((req, res, next) => {
+      if (req.method !== "GET" || req.path.startsWith("/media/")) return next();
+      res.sendFile(path.join(dist, "index.html"));
+    });
+  }
+
+  app.use(errorHandler);
+
+  return {
+    app,
+    db,
+    config,
+    close() {
+      clearInterval(purgeTimer);
+      db.close();
+    },
+  };
+}
