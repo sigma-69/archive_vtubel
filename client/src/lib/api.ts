@@ -1,0 +1,134 @@
+import type { MemoryAlbumId } from "@/config/siteConfig";
+
+export interface ApiUser {
+  id: number;
+  username: string;
+  email: string;
+  role: "user" | "superadmin";
+  bio: string;
+  socialUrl: string;
+  createdAt: number;
+}
+
+export type ArtworkStatus = "pending" | "approved" | "rejected";
+
+export interface ApiArtwork {
+  id: string;
+  cursor: string;
+  title: string;
+  description: string;
+  category: "vtubel" | "fanart";
+  album: MemoryAlbumId;
+  tags: string[];
+  creditHandle: string;
+  creditUrl: string;
+  width: number;
+  height: number;
+  uploader: string;
+  createdAt: number;
+  likeCount: number;
+  liked: boolean;
+  imageUrl: string;
+  thumbUrl: string;
+  status?: ArtworkStatus;
+  rejectReason?: string;
+}
+
+export interface ArtworkPage {
+  items: ApiArtwork[];
+  nextCursor: string | null;
+}
+
+export interface GalleryMeta {
+  tags: Array<{ tag: string; count: number }>;
+  albums: {
+    anniversary: number;
+    offline: number;
+    milestone: number;
+  };
+}
+
+export interface PublicArtist {
+  username: string;
+  bio: string;
+  socialUrl: string;
+  joinedAt: number;
+  artworkCount: number;
+  totalLikes: number;
+}
+
+export interface ArtistProfileResponse {
+  artist: PublicArtist;
+  items: ApiArtwork[];
+  nextCursor: string | null;
+}
+
+export class ApiRequestError extends Error {
+  status: number;
+  code: string;
+  fields: Record<string, string>;
+
+  constructor(status: number, code: string, message: string, fields: Record<string, string> = {}) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.fields = fields;
+  }
+}
+
+let csrfToken: string | null = null;
+
+export function setCsrfToken(token: string | null) {
+  csrfToken = token;
+}
+
+interface RequestOptions {
+  json?: unknown;
+  form?: FormData;
+  signal?: AbortSignal;
+}
+
+async function request<T>(method: string, url: string, opts: RequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = {};
+  let body: BodyInit | undefined;
+  if (opts.json !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(opts.json);
+  } else if (opts.form) {
+    body = opts.form;
+  }
+  if (method !== "GET" && csrfToken) headers["X-CSRF-Token"] = csrfToken;
+
+  let res: Response;
+  try {
+    res = await fetch(url, { method, headers, body, credentials: "same-origin", signal: opts.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    throw new ApiRequestError(0, "network", "Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.");
+  }
+
+  let data: unknown = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* empty or non-JSON body */
+  }
+  if (!res.ok) {
+    const err = (data as { error?: { code?: string; message?: string; fields?: Record<string, string> } } | null)
+      ?.error;
+    throw new ApiRequestError(
+      res.status,
+      err?.code ?? "error",
+      err?.message ?? "Đã có lỗi xảy ra, vui lòng thử lại.",
+      err?.fields ?? {}
+    );
+  }
+  return data as T;
+}
+
+export const api = {
+  get: <T>(url: string, signal?: AbortSignal) => request<T>("GET", url, { signal }),
+  post: <T>(url: string, json?: unknown) => request<T>("POST", url, { json }),
+  del: <T>(url: string) => request<T>("DELETE", url),
+  upload: <T>(url: string, form: FormData) => request<T>("POST", url, { form }),
+};
