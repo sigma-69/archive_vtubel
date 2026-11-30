@@ -1,0 +1,66 @@
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AuthProvider } from "@/auth/AuthContext";
+import { RequireAdmin, RequireAuth } from "@/auth/guards";
+import { I18nProvider } from "@/i18n/I18nContext";
+import { AccountPage } from "@/pages/AccountPage";
+import { AdminPage } from "@/pages/AdminPage";
+import { ArtistProfilePage } from "@/pages/ArtistProfilePage";
+import { ArtworkDetailPage } from "@/pages/ArtworkDetailPage";
+import { GalleryPage } from "@/pages/GalleryPage";
+import { LoginPage } from "@/pages/LoginPage";
+import { MyArtworksPage } from "@/pages/MyArtworksPage";
+import { RegisterPage } from "@/pages/RegisterPage";
+import { UploadPage } from "@/pages/UploadPage";
+import { WelcomePage } from "@/pages/WelcomePage";
+
+export default function App() {
+  return (
+    <I18nProvider>
+      <BrowserRouter>
+        <AuthProvider>
+          <Routes>
+            <Route path="/" element={<WelcomePage />} />
+            <Route path="/gallery" element={<GalleryPage />} />
+            <Route path="/art/:id" element={<ArtworkDetailPage />} />
+            <Route path="/artist/:username" element={<ArtistProfilePage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route
+              path="/upload"
+              element={
+                <RequireAuth>
+                  <UploadPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/me"
+              element={
+                <RequireAuth>
+                  <MyArtworksPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/account"
+              element={
+                <RequireAuth>
+                  <AccountPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/admin"
+              element={
+                <RequireAdmin>
+                  <AdminPage />
+                </RequireAdmin>
+              }
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </AuthProvider>
+      </BrowserRouter>
+    </I18nProvider>
+  );
+}
