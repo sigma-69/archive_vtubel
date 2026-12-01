@@ -106,8 +106,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const isSystemAdmin = role === "admin" || isSuperAdmin;
     const isMod = role === "mod" || isSuperAdmin;
     const isStaff = role === "mod" || role === "admin" || isSuperAdmin;
-    const isArtist = role === "artist" || isSuperAdmin;
-    const canUploadArtwork = role === "artist" || role === "mod" || isSuperAdmin;
+    const isArtist = Boolean(user?.isArtist || isSuperAdmin);
+    const canUploadArtwork = isArtist;
     return {
       status,
       user,

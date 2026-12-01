@@ -1,6 +1,6 @@
 import type { MemoryAlbumId } from "@/config/siteConfig";
 
-export type UserRole = "user" | "artist" | "mod" | "admin" | "superadmin";
+export type UserRole = "user" | "mod" | "admin" | "superadmin";
 export type CommissionStatus = "open" | "closed";
 export type ArtworkStatus = "pending" | "approved" | "rejected";
 export type RoleRequestType = "artist_upgrade" | "verified_badge";
@@ -13,6 +13,7 @@ export interface ApiUser {
   username: string;
   email: string;
   role: UserRole;
+  isArtist: boolean;
   verified: boolean;
   displayName: string;
   commissionStatus: CommissionStatus;
@@ -35,6 +36,7 @@ export interface ApiArtwork {
   height: number;
   uploader: string;
   uploaderRole?: UserRole;
+  uploaderIsArtist?: boolean;
   uploaderVerified?: boolean;
   createdAt: number;
   likeCount: number;
@@ -63,6 +65,7 @@ export interface PublicArtist {
   username: string;
   displayName: string;
   role: UserRole;
+  isArtist: boolean;
   verified: boolean;
   commissionStatus: CommissionStatus;
   bio: string;
@@ -95,6 +98,7 @@ export interface ApiAdminRoleRequest extends ApiRoleRequest {
   username: string;
   email: string;
   userRole: UserRole;
+  userIsArtist: boolean;
   userVerified: boolean;
   approvedArtworks: number;
   approvedPosts: number;
@@ -111,6 +115,7 @@ export interface ApiCommunityPost {
     username: string;
     displayName: string;
     role: UserRole;
+    isArtist: boolean;
     verified: boolean;
   };
   hasImage: boolean;

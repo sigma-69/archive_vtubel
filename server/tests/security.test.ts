@@ -42,13 +42,14 @@ before(async () => {
   assert.equal(regAlice.status, 201);
   assert.equal(regBob.status, 201);
   assert.equal(regAlice.body.user.role, "user");
+  assert.equal(regAlice.body.user.isArtist, false);
   assert.equal(
-    (await admin.post(`/api/admin/users/${regAlice.body.user.id}/role`, { role: "artist", verified: false }))
+    (await admin.post(`/api/admin/users/${regAlice.body.user.id}/role`, { isArtist: true, verified: false }))
       .status,
     200
   );
   assert.equal(
-    (await admin.post(`/api/admin/users/${regBob.body.user.id}/role`, { role: "artist", verified: false }))
+    (await admin.post(`/api/admin/users/${regBob.body.user.id}/role`, { isArtist: true, verified: false }))
       .status,
     200
   );
@@ -902,7 +903,7 @@ describe("I. Quotas & rate limiting (isolated servers with production-like limit
     try {
       const c = new Client(s);
       await c.register("quota_u", "quota@example.com", STRONG);
-      s.db.prepare("UPDATE users SET role = 'artist' WHERE username = 'quota_u'").run();
+      s.db.prepare("UPDATE users SET is_artist = 1 WHERE username = 'quota_u'").run();
       assert.equal((await c.upload(await makePng())).status, 201);
       assert.equal((await c.upload(await makePng())).status, 201);
       assert.equal((await c.upload(await makePng())).status, 429);
@@ -916,7 +917,7 @@ describe("I. Quotas & rate limiting (isolated servers with production-like limit
     try {
       const c = new Client(s);
       await c.register("cap_u", "cap@example.com", STRONG);
-      s.db.prepare("UPDATE users SET role = 'artist' WHERE username = 'cap_u'").run();
+      s.db.prepare("UPDATE users SET is_artist = 1 WHERE username = 'cap_u'").run();
       assert.equal((await c.upload(await makePng())).status, 201);
       assert.equal((await c.upload(await makePng())).status, 201);
       assert.equal((await c.upload(await makePng())).status, 429);
@@ -1016,7 +1017,7 @@ describe("J. Production hardening & misc", () => {
     for (let i = 0; i < 6; i++) {
       const c = new Client(srv);
       await c.register(`burst_u${i}`, `burst${i}@example.com`, STRONG);
-      srv.db.prepare("UPDATE users SET role = 'artist' WHERE username = ?").run(`burst_u${i}`);
+      srv.db.prepare("UPDATE users SET is_artist = 1 WHERE username = ?").run(`burst_u${i}`);
       users.push(c);
     }
     const results = await Promise.all(users.map((c) => c.upload(png)));
@@ -1182,7 +1183,8 @@ describe("K. Discovery (Search, Tags, Albums), Likes & Public Artist Profiles", 
     assert.equal(prof.body.artist.socialUrl, "https://x.com/alice_seal");
     assert.equal(prof.body.artist.artworkCount, 1);
     assert.equal(prof.body.artist.email, undefined);
-    assert.equal(prof.body.artist.role, "artist");
+    assert.equal(prof.body.artist.role, "user");
+    assert.equal(prof.body.artist.isArtist, true);
     assert.equal(prof.body.artist.verified, false);
     assert.equal(prof.body.artist.status, undefined);
     assert.ok(!/alice@example\.com|password|hash/i.test(prof.text));
@@ -1197,7 +1199,7 @@ describe("K. Discovery (Search, Tags, Albums), Likes & Public Artist Profiles", 
     const bannedUser = new Client(srv);
     await bannedUser.register("ban_artist", "ban_artist@example.com", STRONG);
     const uRow = srv.db.prepare("SELECT id FROM users WHERE username = 'ban_artist'").get() as any;
-    await admin.post(`/api/admin/users/${uRow.id}/role`, { role: "artist", verified: false });
+    await admin.post(`/api/admin/users/${uRow.id}/role`, { isArtist: true, verified: false });
     await admin.post(`/api/admin/users/${uRow.id}/status`, { status: "banned" });
     assert.equal((await guest.get("/api/artists/ban_artist")).status, 404);
 
@@ -1314,7 +1316,8 @@ describe("L. Role Separation (User vs Artist vs Verified Checkmark) & Request Wo
     assert.equal(approveArtist.body.item.status, "approved");
 
     const meArtist = await creator.get("/api/auth/me");
-    assert.equal(meArtist.body.user.role, "artist");
+    assert.equal(meArtist.body.user.role, "user");
+    assert.equal(meArtist.body.user.isArtist, true);
     assert.equal(meArtist.body.user.verified, false);
     assert.equal(meArtist.body.user.displayName, "Kuro Draws");
 
@@ -1335,13 +1338,15 @@ describe("L. Role Separation (User vs Artist vs Verified Checkmark) & Request Wo
     assert.equal(approveVerify.status, 200);
 
     const meVerified = await creator.get("/api/auth/me");
-    assert.equal(meVerified.body.user.role, "artist");
+    assert.equal(meVerified.body.user.role, "user");
+    assert.equal(meVerified.body.user.isArtist, true);
     assert.equal(meVerified.body.user.verified, true);
 
     // Verified artist uploads auto-approve immediately, but still cannot post into VTubel category
     const artAuto = await creator.upload(await makePng(), { fields: { title: "Verified Auto Fanart" } });
     assert.equal(artAuto.status, 201);
     assert.equal(artAuto.body.item.status, "approved");
+    assert.equal(artAuto.body.item.uploaderIsArtist, true);
     assert.equal(artAuto.body.item.uploaderVerified, true);
     assert.equal(
       (await creator.upload(await makePng(), { fields: { title: "Forbidden Cat", category: "vtubel" } })).status,
@@ -1350,19 +1355,20 @@ describe("L. Role Separation (User vs Artist vs Verified Checkmark) & Request Wo
 
     // Appears in verified filter of /api/artists directory
     const verifiedDir = await new Client(srv).get("/api/artists?filter=verified");
-    assert.ok(verifiedDir.body.items.some((a: any) => a.username === "kuro_art" && a.verified === true));
+    assert.ok(verifiedDir.body.items.some((a: any) => a.username === "kuro_art" && a.isArtist === true && a.verified === true));
 
-    // Direct demotion to user without verified flag blocks gallery uploads; cannot target superadmin
+    // Revoking isArtist & verified flags blocks gallery uploads; cannot target superadmin
     const adminRow = srv.db.prepare("SELECT id FROM users WHERE role = 'superadmin'").get() as any;
     assert.equal(
-      (await admin.post(`/api/admin/users/${adminRow.id}/role`, { role: "user", verified: false })).status,
+      (await admin.post(`/api/admin/users/${adminRow.id}/role`, { role: "user", isArtist: false, verified: false })).status,
       403
     );
     const demote = await admin.post(`/api/admin/users/${reg.body.user.id}/role`, {
-      role: "user",
+      isArtist: false,
       verified: false,
     });
     assert.equal(demote.status, 200);
+    assert.equal(demote.body.isArtist, false);
     assert.equal(demote.body.verified, false);
     assert.equal((await creator.upload(await makePng(), { fields: { title: "After demote" } })).status, 403);
 
@@ -1379,7 +1385,7 @@ describe("M. Community Postcards (/api/community) — Member Space, Moderation &
 
     const verifiedArtist = new Client(srv);
     const regV = await verifiedArtist.register("ver_art_01", "verart01@example.com", STRONG);
-    await admin.post(`/api/admin/users/${regV.body.user.id}/role`, { role: "artist", verified: true });
+    await admin.post(`/api/admin/users/${regV.body.user.id}/role`, { isArtist: true, verified: true });
 
     // Guest cannot create or like community posts; CSRF enforced
     assert.equal(
@@ -1566,9 +1572,9 @@ describe("N. Separation of Duties: Mod (Content) vs Admin (Settings) vs Super Ad
     assert.equal((await sysAdmin.get("/api/admin/community")).status, 403);
     assert.equal((await sysAdmin.get("/api/admin/requests")).status, 403);
     assert.equal(
-      (await sysAdmin.post(`/api/admin/users/${regMem.body.user.id}/role`, { role: "artist", verified: true })).status,
+      (await sysAdmin.post(`/api/admin/users/${regMem.body.user.id}/role`, { isArtist: true, verified: true })).status,
       403,
-      "System Admin cannot manage member/artist badges"
+      "System Admin cannot manage member artist/verified flags"
     );
     assert.equal(
       (await sysAdmin.post(`/api/admin/users/${regMem.body.user.id}/role`, { role: "admin", verified: false })).status,
@@ -1623,12 +1629,130 @@ describe("N. Separation of Duties: Mod (Content) vs Admin (Settings) vs Super Ad
 
     // System Admin can revoke Mod role back to user
     assert.equal(
-      (await sysAdmin.post(`/api/admin/users/${regMod.body.user.id}/role`, { role: "user", verified: false })).status,
+      (await sysAdmin.post(`/api/admin/users/${regMod.body.user.id}/role`, { role: "user" })).status,
       200
     );
 
     await admin.del(`/api/artworks/${pendingArt}`);
     await admin.del(`/api/artworks/${superOverride.body.item.id}`);
     await admin.del(`/api/admin/community/${pendingPost}`);
+  });
+
+  it("supports orthogonal is_artist capability on Staff (Mod/Admin) with zero 404s and no self-approval", async () => {
+    const guest = new Client(srv);
+    const modDraw = new Client(srv);
+    const sysDraw = new Client(srv);
+    const promotedArtist = new Client(srv);
+
+    const regMod = await modDraw.register("mod_canvas", "modcanvas@example.com", STRONG);
+    const regSys = await sysDraw.register("sys_canvas", "syscanvas@example.com", STRONG);
+    const regArt = await promotedArtist.register("art_to_mod", "arttomod@example.com", STRONG);
+
+    assert.equal(
+      (await admin.post(`/api/admin/users/${regSys.body.user.id}/role`, { role: "admin" })).status,
+      200
+    );
+    assert.equal(
+      (await sysDraw.post(`/api/admin/users/${regMod.body.user.id}/role`, { role: "mod" })).status,
+      200
+    );
+
+    // Non-artist Mod & Admin are blocked from /api/artworks (403) and omitted from /api/artists (404)
+    assert.equal((await modDraw.upload(await makePng(), { fields: { title: "Mod blocked" } })).status, 403);
+    assert.equal((await sysDraw.upload(await makePng(), { fields: { title: "Admin blocked" } })).status, 403);
+    assert.equal((await guest.get("/api/artists/mod_canvas")).status, 404);
+    assert.equal((await guest.get("/api/artists/sys_canvas")).status, 404);
+
+    // Non-artist Mod & Admin CAN still post in /api/community (auto-approved)
+    const modComm = await modDraw.post("/api/community/posts", {
+      type: "letter",
+      title: "Mod Announcement",
+      body: "Welcome everyone to the community wall!",
+    });
+    const sysComm = await sysDraw.post("/api/community/posts", {
+      type: "letter",
+      title: "Admin Update",
+      body: "Scheduled upgrade finished smoothly.",
+    });
+    assert.equal(modComm.status, 201);
+    assert.equal(modComm.body.item.status, "approved");
+    assert.equal(sysComm.status, 201);
+    assert.equal(sysComm.body.item.status, "approved");
+
+    // Mod submits artist_upgrade request -> Mod CANNOT self-approve (403)
+    const selfReq = await modDraw.post("/api/requests", {
+      type: "artist_upgrade",
+      portfolioUrl: "https://x.com/mod_canvas",
+      note: "I also draw fanart",
+    });
+    assert.equal(selfReq.status, 201);
+    assert.equal(
+      (await modDraw.post(`/api/admin/requests/${selfReq.body.item.id}/review`, { decision: "approve" })).status,
+      403,
+      "Mod must never self-approve their own artist request"
+    );
+
+    // System Admin grants isArtist=true to Mod -> preserves role='mod' AND unlocks Gallery + /artist/:username
+    const grantModArtist = await sysDraw.post(`/api/admin/users/${regMod.body.user.id}/role`, {
+      isArtist: true,
+    });
+    assert.equal(grantModArtist.status, 200);
+    assert.equal(grantModArtist.body.role, "mod");
+    assert.equal(grantModArtist.body.isArtist, true);
+
+    const modArt = await modDraw.upload(await makePng(), { fields: { title: "Mod Artist Fanart" } });
+    assert.equal(modArt.status, 201);
+    assert.equal(modArt.body.item.status, "approved");
+    assert.equal(modArt.body.item.uploaderRole, "mod");
+    assert.equal(modArt.body.item.uploaderIsArtist, true);
+    assert.equal(
+      (await modDraw.upload(await makePng(), { fields: { title: "Mod VTubel Blocked", category: "vtubel" } })).status,
+      403
+    );
+
+    const modProfile = await guest.get("/api/artists/mod_canvas");
+    assert.equal(modProfile.status, 200);
+    assert.equal(modProfile.body.artist.role, "mod");
+    assert.equal(modProfile.body.artist.isArtist, true);
+
+    // Super Admin grants isArtist=true (unverified) to System Admin -> upload stays PENDING until Mod approves!
+    assert.equal(
+      (await admin.post(`/api/admin/users/${regSys.body.user.id}/role`, { isArtist: true, verified: false })).status,
+      200
+    );
+    const sysArtPending = await sysDraw.upload(await makePng(), { fields: { title: "Admin Artist Pending" } });
+    assert.equal(sysArtPending.status, 201);
+    assert.equal(
+      sysArtPending.body.item.status,
+      "pending",
+      "Unverified Admin-Artist artwork must go through Mod review (Separation of Duties)"
+    );
+    assert.equal(
+      (await modDraw.post(`/api/admin/artworks/${sysArtPending.body.item.id}/review`, { decision: "approve" }))
+        .status,
+      200
+    );
+    const sysProfile = await guest.get("/api/artists/sys_canvas");
+    assert.equal(sysProfile.status, 200);
+    assert.equal(sysProfile.body.artist.role, "admin");
+    assert.equal(sysProfile.body.artist.isArtist, true);
+
+    // Promoting an existing Artist to Mod PRESERVES their isArtist=true flag and portfolio
+    assert.equal(
+      (await modDraw.post(`/api/admin/users/${regArt.body.user.id}/role`, { isArtist: true, verified: true })).status,
+      200
+    );
+    const promoteKeep = await sysDraw.post(`/api/admin/users/${regArt.body.user.id}/role`, { role: "mod" });
+    assert.equal(promoteKeep.status, 200);
+    assert.equal(promoteKeep.body.role, "mod");
+    assert.equal(promoteKeep.body.isArtist, true);
+    assert.equal(promoteKeep.body.verified, true);
+    assert.equal((await guest.get("/api/artists/art_to_mod")).status, 200);
+
+    // Cleanup
+    await admin.del(`/api/artworks/${modArt.body.item.id}`);
+    await admin.del(`/api/artworks/${sysArtPending.body.item.id}`);
+    await admin.del(`/api/admin/community/${modComm.body.item.id}`);
+    await admin.del(`/api/admin/community/${sysComm.body.item.id}`);
   });
 });

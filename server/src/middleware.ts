@@ -99,12 +99,12 @@ export const requireAuth: RequestHandler = (_req, res, next) => {
 export const requireArtist: RequestHandler = (_req, res, next) => {
   const auth = getAuth(res);
   if (!auth) return sendError(res, 401, "unauthenticated", "Bạn cần đăng nhập.");
-  if (auth.user.role !== "artist" && auth.user.role !== "mod" && auth.user.role !== "superadmin") {
+  if (auth.user.is_artist !== 1 && auth.user.role !== "superadmin") {
     return sendError(
       res,
       403,
       "artist_required",
-      "Chỉ Họa sĩ đã xác minh mới được đăng tranh vào Phòng Tranh."
+      "Chỉ tài khoản có quyền Họa sĩ mới được đăng tranh vào Phòng Tranh."
     );
   }
   next();

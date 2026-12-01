@@ -127,7 +127,7 @@ export function UploadPage() {
     }
   }
 
-  const autoApproves = isSuperAdmin || isMod || (user?.role === "artist" && isVerified);
+  const autoApproves = isSuperAdmin || isMod || (canUploadArtwork && isVerified);
 
   if (!canUploadArtwork) {
     return (
@@ -141,7 +141,7 @@ export function UploadPage() {
             <div className="space-y-2">
               {user && (
                 <div className="flex justify-center">
-                  <RoleBadge role={user.role} verified={user.verified} />
+                  <RoleBadge role={user.role} isArtist={user.isArtist} verified={user.verified} />
                 </div>
               )}
               <h1 className="font-serif-editorial text-3xl font-semibold">
@@ -149,8 +149,8 @@ export function UploadPage() {
               </h1>
               <p className="mx-auto max-w-md text-xs leading-relaxed text-[var(--muted-foreground)]">
                 {isEn
-                  ? "To keep the official Artbook curated and authentic, only approved Artists may submit illustrations here. Members can share postcards, offline photos, and art prompts in the Community space — or apply to become an Artist!"
-                  : "Để giữ Phòng Tranh chính thức chất lượng và đúng tác giả, chỉ Họa sĩ đã xác minh mới được đăng tranh tại đây. Thành viên có thể đăng Lưu bút, ảnh Offline/Goods và Gợi ý vẽ tại Góc Cộng Đồng — hoặc gửi đơn đăng ký làm Họa sĩ!"}
+                  ? "To keep the official Artbook curated and authentic, only accounts with the independent Artist capability may submit illustrations here. Members and Staff can post in the Community space — or apply to enable the Artist capability!"
+                  : "Để giữ Phòng Tranh chính thức đúng chất lượng, chỉ tài khoản đã bật cờ Họa sĩ mới được đăng tranh tại đây. Bạn có thể đăng Lưu bút, ảnh Offline/Goods tại Góc Cộng Đồng — hoặc gửi đơn bật quyền Họa sĩ trong phần Tài khoản!"}
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
@@ -160,11 +160,11 @@ export function UploadPage() {
                   {isEn ? "Post in Community" : "Đăng bài ở Góc Cộng Đồng"}
                 </Link>
               </Button>
-              {user?.role === "user" && (
+              {user && (
                 <Button asChild size="sm" variant="outline">
                   <Link to="/account">
                     <Palette className="h-3.5 w-3.5" />
-                    {isEn ? "Apply as Artist" : "Đăng ký làm Họa sĩ"}
+                    {isEn ? "Apply as Artist" : "Đăng ký bật quyền Họa sĩ"}
                   </Link>
                 </Button>
               )}

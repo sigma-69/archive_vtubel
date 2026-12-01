@@ -75,7 +75,8 @@ export function publicUser(u: UserRow) {
     username: u.username,
     email: u.email,
     role: u.role,
-    verified: Boolean(u.verified),
+    isArtist: Boolean(u.is_artist || u.role === "superadmin"),
+    verified: Boolean(u.verified || u.role === "superadmin"),
     displayName: u.display_name,
     commissionStatus: u.commission_status,
     bio: u.bio,
@@ -102,19 +103,21 @@ export async function createUser(
     email: string;
     password: string;
     role?: Role;
+    isArtist?: boolean;
     verified?: boolean;
   }
 ): Promise<UserRow> {
   const hash = await hashPassword(input.password);
   const role: Role = input.role ?? "user";
-  const verified = input.verified ? 1 : 0;
+  const isArtist = role === "superadmin" ? 1 : input.isArtist ? 1 : 0;
+  const verified = role === "superadmin" ? 1 : input.verified ? 1 : 0;
   try {
     const result = db
       .prepare(
-        `INSERT INTO users (username, email, password_hash, role, verified, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`
+        `INSERT INTO users (username, email, password_hash, role, is_artist, verified, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(input.username, input.email.toLowerCase(), hash, role, verified, Date.now());
+      .run(input.username, input.email.toLowerCase(), hash, role, isArtist, verified, Date.now());
     return db
       .prepare("SELECT * FROM users WHERE id = ?")
       .get(Number(result.lastInsertRowid)) as unknown as UserRow;
@@ -179,7 +182,8 @@ export function toArtworkDto(row: ArtworkListRow, includePrivate = false, sort: 
     height: row.height,
     uploader: row.uploader,
     uploaderRole: row.uploader_role,
-    uploaderVerified: Boolean(row.uploader_verified),
+    uploaderIsArtist: Boolean(row.uploader_is_artist || row.uploader_role === "superadmin"),
+    uploaderVerified: Boolean(row.uploader_verified || row.uploader_role === "superadmin"),
     createdAt: row.created_at,
     likeCount,
     liked: Boolean(row.viewer_liked),
@@ -195,6 +199,7 @@ const ARTWORK_SELECT = `
     a.*,
     u.username AS uploader,
     u.role AS uploader_role,
+    u.is_artist AS uploader_is_artist,
     u.verified AS uploader_verified,
     (SELECT COUNT(*) FROM artwork_likes l WHERE l.artwork_id = a.id) AS like_count,
     CASE
@@ -352,7 +357,8 @@ export function toRoleRequestAdminDto(row: RoleRequestAdminRow) {
     username: row.username,
     email: row.email,
     userRole: row.user_role,
-    userVerified: Boolean(row.user_verified),
+    userIsArtist: Boolean(row.user_is_artist || row.user_role === "superadmin"),
+    userVerified: Boolean(row.user_verified || row.user_role === "superadmin"),
     approvedArtworks: Number(row.approved_artworks ?? 0),
     approvedPosts: Number(row.approved_posts ?? 0),
   };
@@ -365,6 +371,7 @@ const COMMUNITY_SELECT = `
     u.username AS author_username,
     u.display_name AS author_display_name,
     u.role AS author_role,
+    u.is_artist AS author_is_artist,
     u.verified AS author_verified,
     (SELECT COUNT(*) FROM community_post_likes l WHERE l.post_id = p.id) AS like_count,
     CASE
@@ -394,7 +401,8 @@ export function toCommunityPostDto(
       username: row.author_username,
       displayName: row.author_display_name,
       role: row.author_role,
-      verified: Boolean(row.author_verified),
+      isArtist: Boolean(row.author_is_artist || row.author_role === "superadmin"),
+      verified: Boolean(row.author_verified || row.author_role === "superadmin"),
     },
     hasImage,
     imageWidth: hasImage ? row.image_width : 0,

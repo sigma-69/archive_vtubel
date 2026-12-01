@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ExternalLink,
   ImagePlus,
+  Palette,
   Save,
   Settings2,
   Shield,
@@ -55,6 +56,7 @@ interface AdminUserRow {
   displayName: string;
   email: string;
   role: UserRole;
+  isArtist: boolean;
   verified: boolean;
   status: "active" | "banned";
   createdAt: number;
@@ -247,14 +249,14 @@ export function AdminPage() {
     }
   }
 
-  async function updateUserRole(u: AdminUserRow, nextRole: "user" | "artist" | "mod" | "admin", nextVerified: boolean) {
+  async function updateUserRole(
+    u: AdminUserRow,
+    patch: { role?: "user" | "mod" | "admin"; isArtist?: boolean; verified?: boolean }
+  ) {
     setBusyKey(`role-${u.id}`);
     setError(null);
     try {
-      await api.post(`/api/admin/users/${u.id}/role`, {
-        role: nextRole,
-        verified: nextVerified,
-      });
+      await api.post(`/api/admin/users/${u.id}/role`, patch);
       await Promise.all([loadStats(), loadUsers(), loadAudit()]);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : t.admin.statusError);
@@ -345,7 +347,7 @@ export function AdminPage() {
                 delayOffsetMs={70}
                 className="text-2xl font-semibold tracking-tight"
               />
-              {user && <RoleBadge role={user.role} verified={user.verified} />}
+              {user && <RoleBadge role={user.role} isArtist={user.isArtist} verified={user.verified} />}
             </div>
           </div>
 
@@ -485,6 +487,7 @@ export function AdminPage() {
                             {item.uploaderRole && (
                               <RoleBadge
                                 role={item.uploaderRole}
+                                isArtist={item.uploaderIsArtist}
                                 verified={item.uploaderVerified}
                                 compact
                               />
@@ -607,7 +610,12 @@ export function AdminPage() {
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
                             <strong>@{post.author.username}</strong>
-                            <RoleBadge role={post.author.role} verified={post.author.verified} compact />
+                            <RoleBadge
+                              role={post.author.role}
+                              isArtist={post.author.isArtist}
+                              verified={post.author.verified}
+                              compact
+                            />
                             <span>· {formatDate(post.createdAt, locale)}</span>
                           </div>
                           <p className="line-clamp-2 text-[11px] text-[var(--muted-foreground)]">
@@ -706,7 +714,12 @@ export function AdminPage() {
                           <span className="font-semibold">
                             {r.displayName ? `${r.displayName} (@${r.username})` : `@${r.username}`}
                           </span>
-                          <RoleBadge role={r.userRole} verified={r.userVerified} compact />
+                          <RoleBadge
+                            role={r.userRole}
+                            isArtist={r.userIsArtist}
+                            verified={r.userVerified}
+                            compact
+                          />
                           <Badge variant={r.type === "artist_upgrade" ? "gold" : "secondary"}>
                             {r.type === "artist_upgrade"
                               ? isEn
@@ -740,7 +753,9 @@ export function AdminPage() {
                         )}
                       </div>
 
-                      {r.status === "pending" && (
+                      {r.status === "pending" &&
+                        r.userId !== user?.id &&
+                        (isSuperAdmin || r.userRole === "user") && (
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
                           <Button
                             type="button"
@@ -937,9 +952,9 @@ export function AdminPage() {
                   {users.map((u) => {
                     const isSelf = u.id === user?.id;
                     const isTargetSuper = u.role === "superadmin";
-                    const modCanManage = isMod && !isSuperAdmin && (u.role === "user" || u.role === "artist");
+                    const modCanManage = isMod && !isSuperAdmin && u.role === "user";
                     const sysAdminCanManage =
-                      isSystemAdmin && !isSuperAdmin && (u.role === "user" || u.role === "artist" || u.role === "mod");
+                      isSystemAdmin && !isSuperAdmin && (u.role === "user" || u.role === "mod");
 
                     return (
                       <tr key={u.id}>
@@ -951,7 +966,7 @@ export function AdminPage() {
                         </td>
                         <td className="px-4 py-2.5 text-[var(--muted-foreground)]">{u.email}</td>
                         <td className="px-4 py-2.5">
-                          <RoleBadge role={u.role} verified={u.verified} compact />
+                          <RoleBadge role={u.role} isArtist={u.isArtist} verified={u.verified} compact />
                         </td>
                         <td className="font-mono-code px-4 py-2.5">
                           {u.artworkCount} / {u.postCount}
@@ -968,35 +983,41 @@ export function AdminPage() {
                             <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                               <Select
                                 aria-label="Role"
-                                className="h-7 w-28 py-0 text-[11px]"
+                                className="h-7 w-24 py-0 text-[11px]"
                                 disabled={busyKey === `role-${u.id}`}
                                 value={u.role}
                                 onChange={(e) =>
-                                  updateUserRole(
-                                    u,
-                                    e.target.value as "user" | "artist" | "mod" | "admin",
-                                    u.verified
-                                  )
+                                  updateUserRole(u, {
+                                    role: e.target.value as "user" | "mod" | "admin",
+                                  })
                                 }
                               >
                                 <option value="user">User</option>
-                                <option value="artist">Artist</option>
                                 <option value="mod">Mod</option>
                                 <option value="admin">Admin</option>
                               </Select>
-                              {(u.role === "user" || u.role === "artist") && (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant={u.verified ? "default" : "outline"}
-                                  disabled={busyKey === `role-${u.id}`}
-                                  onClick={() => updateUserRole(u, u.role as "user" | "artist", !u.verified)}
-                                  title={isEn ? "Toggle Verified ✓" : "Bật / Tắt Tích xanh ✓"}
-                                >
-                                  <BadgeCheck className="h-3.5 w-3.5" />
-                                  {u.verified ? "✓" : "+✓"}
-                                </Button>
-                              )}
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={u.isArtist ? "default" : "outline"}
+                                disabled={busyKey === `role-${u.id}`}
+                                onClick={() => updateUserRole(u, { isArtist: !u.isArtist })}
+                                title={isEn ? "Toggle Artist capability" : "Bật / Tắt quyền Họa sĩ"}
+                              >
+                                <Palette className="h-3.5 w-3.5" />
+                                {isEn ? "Artist" : "Họa sĩ"}
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant={u.verified ? "default" : "outline"}
+                                disabled={busyKey === `role-${u.id}`}
+                                onClick={() => updateUserRole(u, { verified: !u.verified })}
+                                title={isEn ? "Toggle Verified ✓" : "Bật / Tắt Tích xanh ✓"}
+                              >
+                                <BadgeCheck className="h-3.5 w-3.5" />
+                                {u.verified ? "✓" : "+✓"}
+                              </Button>
                               <Button
                                 type="button"
                                 size="sm"
@@ -1012,30 +1033,25 @@ export function AdminPage() {
                               <Button
                                 type="button"
                                 size="sm"
-                                variant="outline"
+                                variant={u.isArtist ? "default" : "outline"}
                                 disabled={busyKey === `role-${u.id}`}
-                                onClick={() =>
-                                  updateUserRole(
-                                    u,
-                                    u.role === "artist" ? "user" : "artist",
-                                    u.verified
-                                  )
-                                }
+                                onClick={() => updateUserRole(u, { isArtist: !u.isArtist })}
                               >
-                                {u.role === "artist"
+                                <Palette className="h-3.5 w-3.5" />
+                                {u.isArtist
                                   ? isEn
-                                    ? "Set User"
-                                    : "Về User"
+                                    ? "Artist"
+                                    : "Họa sĩ"
                                   : isEn
-                                    ? "Grant Artist"
-                                    : "Cấp Họa sĩ"}
+                                    ? "+ Artist"
+                                    : "+ Họa sĩ"}
                               </Button>
                               <Button
                                 type="button"
                                 size="sm"
                                 variant={u.verified ? "default" : "outline"}
                                 disabled={busyKey === `role-${u.id}`}
-                                onClick={() => updateUserRole(u, u.role as "user" | "artist", !u.verified)}
+                                onClick={() => updateUserRole(u, { verified: !u.verified })}
                               >
                                 <BadgeCheck className="h-3.5 w-3.5" />
                                 {u.verified ? "✓" : "+✓"}
@@ -1058,11 +1074,9 @@ export function AdminPage() {
                                 variant={u.role === "mod" ? "outline" : "default"}
                                 disabled={busyKey === `role-${u.id}`}
                                 onClick={() =>
-                                  updateUserRole(
-                                    u,
-                                    u.role === "mod" ? "user" : "mod",
-                                    u.verified
-                                  )
+                                  updateUserRole(u, {
+                                    role: u.role === "mod" ? "user" : "mod",
+                                  })
                                 }
                               >
                                 {u.role === "mod"
@@ -1074,15 +1088,39 @@ export function AdminPage() {
                                     : "Bổ nhiệm Mod"}
                               </Button>
                               {u.role === "mod" && (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={busyKey === `user-${u.id}`}
-                                  onClick={() => toggleUserStatus(u)}
-                                >
-                                  {u.status === "active" ? t.admin.banBtn : t.admin.unbanBtn}
-                                </Button>
+                                <>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={u.isArtist ? "default" : "outline"}
+                                    disabled={busyKey === `role-${u.id}`}
+                                    onClick={() => updateUserRole(u, { isArtist: !u.isArtist })}
+                                    title={isEn ? "Toggle Artist capability for Mod" : "Bật / Tắt quyền Họa sĩ cho Mod"}
+                                  >
+                                    <Palette className="h-3.5 w-3.5" />
+                                    {isEn ? "Artist" : "Họa sĩ"}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={u.verified ? "default" : "outline"}
+                                    disabled={busyKey === `role-${u.id}`}
+                                    onClick={() => updateUserRole(u, { verified: !u.verified })}
+                                    title={isEn ? "Toggle Verified ✓ for Mod" : "Bật / Tắt Tích xanh ✓ cho Mod"}
+                                  >
+                                    <BadgeCheck className="h-3.5 w-3.5" />
+                                    {u.verified ? "✓" : "+✓"}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busyKey === `user-${u.id}`}
+                                    onClick={() => toggleUserStatus(u)}
+                                  >
+                                    {u.status === "active" ? t.admin.banBtn : t.admin.unbanBtn}
+                                  </Button>
+                                </>
                               )}
                             </div>
                           ) : (

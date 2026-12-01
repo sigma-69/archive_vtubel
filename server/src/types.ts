@@ -1,4 +1,4 @@
-export type Role = "user" | "artist" | "mod" | "admin" | "superadmin";
+export type Role = "user" | "mod" | "admin" | "superadmin";
 export type UserStatus = "active" | "banned";
 export type CommissionStatus = "open" | "closed";
 export type ArtworkStatus = "pending" | "approved" | "rejected";
@@ -15,10 +15,9 @@ export type CommunityPostStatus = "pending" | "approved" | "rejected";
 
 export const ROLE_RANK: Record<Role, number> = {
   user: 1,
-  artist: 2,
-  mod: 3,
-  admin: 4,
-  superadmin: 5,
+  mod: 2,
+  admin: 3,
+  superadmin: 4,
 };
 
 export interface SiteSettings {
@@ -36,6 +35,7 @@ export interface UserRow {
   email: string;
   password_hash: string;
   role: Role;
+  is_artist: number;
   verified: number;
   display_name: string;
   commission_status: CommissionStatus;
@@ -81,6 +81,7 @@ export type ArtworkListRow = ArtworkRow & {
   seq: number;
   uploader: string;
   uploader_role: Role;
+  uploader_is_artist: number;
   uploader_verified: number;
   like_count: number;
   viewer_liked: number;
@@ -104,6 +105,7 @@ export type RoleRequestAdminRow = RoleRequestRow & {
   username: string;
   email: string;
   user_role: Role;
+  user_is_artist: number;
   user_verified: number;
   approved_artworks: number;
   approved_posts: number;
@@ -133,6 +135,7 @@ export type CommunityPostListRow = CommunityPostRow & {
   author_username: string;
   author_display_name: string;
   author_role: Role;
+  author_is_artist: number;
   author_verified: number;
   like_count: number;
   viewer_liked: number;

@@ -7,9 +7,9 @@ import type { RoleRequestRow } from "../types.js";
 import { roleRequestCreateSchema } from "../validators.js";
 
 /**
- * Self-service role & verification request workflow:
- *  - `artist_upgrade`: regular `user` applies to become an `artist` (portfolio URL required)
- *  - `verified_badge`: both `user` and `artist` can request the blue checkmark (auto-approve privilege)
+ * Self-service capability & verification request workflow:
+ *  - `artist_upgrade`: any non-artist account (`user`, `mod`, `admin`) applies for `is_artist` (portfolio URL required)
+ *  - `verified_badge`: any unverified non-superadmin account requests the blue checkmark
  */
 export function requestRoutes(db: Db): Router {
   const router = Router();
@@ -30,18 +30,15 @@ export function requestRoutes(db: Db): Router {
     const body = parseInput(roleRequestCreateSchema, req.body);
 
     if (body.type === "artist_upgrade") {
-      if (auth.user.role !== "user") {
-        throw new ApiError(409, "already_artist", "Tài khoản này đã có quyền Họa sĩ hoặc cao hơn.");
+      if (auth.user.is_artist === 1 || auth.user.role === "superadmin") {
+        throw new ApiError(409, "already_artist", "Tài khoản này đã có quyền Họa sĩ rồi.");
       }
       if (!body.portfolioUrl) {
         const msg = "Hãy cung cấp liên kết trang vẽ (X, Pixiv, ArtStation...) để xác minh.";
         throw new ApiError(400, "validation", msg, { portfolioUrl: msg });
       }
     } else {
-      if (auth.user.role !== "user" && auth.user.role !== "artist") {
-        throw new ApiError(409, "staff_role", "Tài khoản quản lý đã có quyền tự động duyệt.");
-      }
-      if (auth.user.verified) {
+      if (auth.user.verified === 1 || auth.user.role === "superadmin") {
         throw new ApiError(409, "already_verified", "Tài khoản của bạn đã có Tích xanh rồi.");
       }
       if (!body.note && !body.portfolioUrl && !auth.user.social_url) {

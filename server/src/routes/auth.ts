@@ -132,8 +132,9 @@ export function authRoutes(
     const auth = getAuth(res)!;
     const body = parseInput(profileUpdateSchema, req.body);
     const displayName = body.displayName !== undefined ? body.displayName : auth.user.display_name;
+    const canSetCommission = auth.user.is_artist === 1 || auth.user.role === "superadmin";
     const commissionStatus =
-      body.commissionStatus !== undefined && auth.user.role !== "user"
+      body.commissionStatus !== undefined && canSetCommission
         ? body.commissionStatus
         : auth.user.commission_status;
 

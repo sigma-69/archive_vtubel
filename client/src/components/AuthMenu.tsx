@@ -85,7 +85,7 @@ export function AuthMenu() {
           </div>
           <div className="truncate text-[11px] text-[var(--muted-foreground)]">@{user.username}</div>
           <div className="pt-0.5">
-            <RoleBadge role={user.role} verified={user.verified} compact />
+            <RoleBadge role={user.role} isArtist={user.isArtist} verified={user.verified} compact />
           </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />

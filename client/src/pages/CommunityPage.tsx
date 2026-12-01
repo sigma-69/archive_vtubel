@@ -712,7 +712,7 @@ export function CommunityPage() {
                 const canDelete =
                   Boolean(user && (user.username === post.author.username || isMod));
                 const authorIsArtist =
-                  post.author.role === "artist" || post.author.role === "superadmin";
+                  post.author.isArtist || post.author.role === "superadmin";
 
                 return (
                   <article
@@ -791,7 +791,12 @@ export function CommunityPage() {
                               {post.author.displayName || `@${post.author.username}`}
                             </span>
                           )}
-                          <RoleBadge role={post.author.role} verified={post.author.verified} compact />
+                          <RoleBadge
+                            role={post.author.role}
+                            isArtist={post.author.isArtist}
+                            verified={post.author.verified}
+                            compact
+                          />
                         </div>
                         <div className="font-mono-code text-[10px] text-[var(--muted-foreground)]">
                           @{post.author.username} · {formatDate(post.createdAt, locale)}

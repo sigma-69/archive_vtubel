@@ -9,6 +9,7 @@ interface ArtistDirectoryRow {
   username: string;
   display_name: string;
   role: Role;
+  is_artist: number;
   verified: number;
   commission_status: CommissionStatus;
   bio: string;
@@ -20,15 +21,15 @@ interface ArtistDirectoryRow {
 
 /**
  * Public artist directory and portfolio endpoints.
- * Only exposes active `artist` and `superadmin` accounts (omits regular `user`, `mod`, `admin`
- * accounts, banned accounts, and private credentials/emails).
+ * Only exposes active accounts with the `is_artist` flag (including staff-artists)
+ * and `superadmin`; omits non-artist members/staff, banned accounts, and private emails.
  */
 export function artistRoutes(db: Db): Router {
   const router = Router();
 
   router.get("/", (req, res) => {
     const q = parseInput(artistDirectoryQuerySchema, req.query);
-    const where: string[] = ["u.status = 'active'", "u.role IN ('artist', 'superadmin')"];
+    const where: string[] = ["u.status = 'active'", "(u.is_artist = 1 OR u.role = 'superadmin')"];
     const params: string[] = [];
 
     if (q.filter === "verified") {
@@ -50,6 +51,7 @@ export function artistRoutes(db: Db): Router {
            u.username,
            u.display_name,
            u.role,
+           u.is_artist,
            u.verified,
            u.commission_status,
            u.bio,
@@ -76,7 +78,8 @@ export function artistRoutes(db: Db): Router {
         username: r.username,
         displayName: r.display_name,
         role: r.role,
-        verified: Boolean(r.verified),
+        isArtist: Boolean(r.is_artist || r.role === "superadmin"),
+        verified: Boolean(r.verified || r.role === "superadmin"),
         commissionStatus: r.commission_status,
         bio: r.bio,
         socialUrl: r.social_url,
@@ -98,7 +101,7 @@ export function artistRoutes(db: Db): Router {
         `SELECT * FROM users
           WHERE username = ? COLLATE NOCASE
             AND status = 'active'
-            AND role IN ('artist', 'superadmin')`
+            AND (is_artist = 1 OR role = 'superadmin')`
       )
       .get(rawUsername) as unknown as UserRow | undefined;
 
@@ -134,7 +137,8 @@ export function artistRoutes(db: Db): Router {
         username: user.username,
         displayName: user.display_name,
         role: user.role,
-        verified: Boolean(user.verified),
+        isArtist: Boolean(user.is_artist || user.role === "superadmin"),
+        verified: Boolean(user.verified || user.role === "superadmin"),
         commissionStatus: user.commission_status,
         bio: user.bio,
         socialUrl: user.social_url,

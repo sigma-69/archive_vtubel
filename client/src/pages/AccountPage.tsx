@@ -37,7 +37,7 @@ export function AccountPage() {
 
   const [requests, setRequests] = useState<ApiRoleRequest[]>([]);
   const [reqType, setReqType] = useState<RoleRequestType>(
-    user?.role === "user" ? "artist_upgrade" : "verified_badge"
+    user && !user.isArtist && user.role !== "superadmin" ? "artist_upgrade" : "verified_badge"
   );
   const [reqDisplayName, setReqDisplayName] = useState(user?.displayName ?? "");
   const [reqPortfolio, setReqPortfolio] = useState(user?.socialUrl ?? "");
@@ -72,7 +72,8 @@ export function AccountPage() {
       setCommissionStatus(user.commissionStatus ?? "closed");
       setReqDisplayName(user.displayName ?? "");
       setReqPortfolio(user.socialUrl ?? "");
-      if (user.role === "artist") setReqType("verified_badge");
+      if (user.isArtist) setReqType("verified_badge");
+      else if (user.verified) setReqType("artist_upgrade");
       loadRequests();
     }
   }, [user, loadRequests]);
@@ -174,8 +175,9 @@ export function AccountPage() {
   const hasPendingVerified = requests.some(
     (r) => r.type === "verified_badge" && r.status === "pending"
   );
-  const canRequestSomething =
-    user && (user.role === "user" || (user.role === "artist" && !user.verified));
+  const canApplyArtist = Boolean(user && !isArtist);
+  const canApplyVerified = Boolean(user && !user.verified && user.role !== "superadmin");
+  const canRequestSomething = canApplyArtist || canApplyVerified;
 
   return (
     <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
@@ -232,7 +234,7 @@ export function AccountPage() {
                     <span className="font-medium text-base">
                       {user.displayName ? `${user.displayName} (@${user.username})` : user.username}
                     </span>
-                    <RoleBadge role={user.role} verified={user.verified} />
+                    <RoleBadge role={user.role} isArtist={user.isArtist} verified={user.verified} />
                   </div>
                   <div className="text-xs text-[var(--muted-foreground)]">{user.email}</div>
                 </div>
@@ -242,11 +244,11 @@ export function AccountPage() {
               </div>
             </div>
 
-            {isVerified && !isStaff && (
+            {isVerified && user.role !== "superadmin" && (
               <div className="flex items-center gap-2 rounded-lg border border-[#a9d0ee] bg-[#ebf5fd] px-3.5 py-2.5 text-xs text-[#154c79]">
                 <BadgeCheck className="h-4 w-4 shrink-0" />
                 <span>
-                  {user.role === "artist"
+                  {isArtist
                     ? isEn
                       ? "Verified Artist: your fanart uploads and community postcards auto-approve immediately."
                       : "Họa sĩ Tích xanh ✓: tranh đăng Phòng Tranh và bài viết Cộng đồng của bạn được tự động duyệt ngay."
@@ -260,25 +262,29 @@ export function AccountPage() {
         )}
 
         {/* Role & Verified Checkmark Request Section */}
-        {canRequestSomething && (
+        {canRequestSomething && user && (
           <section className="rounded-xl border border-[var(--border-strong)] bg-[var(--card)] p-6 space-y-4">
             <div>
               <h2 className="text-sm font-semibold flex items-center gap-2">
                 <Palette className="h-4 w-4 text-[var(--primary)]" />
-                {isEn ? "Artist Role & Verified Checkmark ✓" : "Đăng ký Họa sĩ & Yêu cầu Tích xanh ✓"}
+                {isEn ? "Artist Capability & Verified Checkmark ✓" : "Quyền Họa sĩ & Yêu cầu Tích xanh ✓"}
               </h2>
               <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-                {user.role === "user"
+                {canApplyArtist && canApplyVerified
                   ? isEn
-                    ? "Apply to unlock Artist Gallery uploads (/upload) & a public portfolio, or request a Verified Member checkmark ✓ for instant community posting."
-                    : "Gửi đơn xác minh để mở khóa quyền đăng tranh vào Phòng Tranh (/upload) & Portfolio Họa sĩ, hoặc xin cấp Tích xanh ✓ Thành viên để bài cộng đồng được duyệt tự động."
-                  : isEn
-                    ? "Request a Verified Artist checkmark ✓ so your fanart uploads and community posts publish automatically without waiting for Moderator approval."
-                    : "Gửi yêu cầu cấp Tích xanh ✓ Họa sĩ để tranh đăng và bài cộng đồng được duyệt tự động ngay lập tức."}
+                    ? "Apply to unlock the independent Artist capability (/upload & public portfolio — even if you are Staff), or request a Verified checkmark ✓."
+                    : "Gửi đơn bật cờ Họa sĩ độc lập (mở khóa /upload & trang Portfolio — dùng được cho cả Thành viên lẫn Staff), hoặc xin cấp Tích xanh ✓."
+                  : canApplyArtist
+                    ? isEn
+                      ? "Apply to unlock the Artist capability (/upload & public portfolio) while keeping your current role and verified badge."
+                      : "Gửi đơn bật quyền Họa sĩ (/upload & trang Portfolio công khai) mà vẫn giữ nguyên vai trò và Tích xanh hiện tại."
+                    : isEn
+                      ? "Request a Verified checkmark ✓ so your fanart uploads and community posts publish automatically without waiting for Moderator approval."
+                      : "Gửi yêu cầu cấp Tích xanh ✓ để tranh đăng và bài cộng đồng được duyệt tự động ngay lập tức."}
               </p>
             </div>
 
-            {user.role === "user" && !user.verified && (
+            {canApplyArtist && canApplyVerified && (
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"

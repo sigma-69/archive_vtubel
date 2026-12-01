@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS users (
   username          TEXT NOT NULL UNIQUE COLLATE NOCASE,
   email             TEXT NOT NULL UNIQUE COLLATE NOCASE,
   password_hash     TEXT NOT NULL,
-  role              TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user','artist','mod','admin','superadmin')),
+  role              TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user','mod','admin','superadmin')),
+  is_artist         INTEGER NOT NULL DEFAULT 0 CHECK (is_artist IN (0,1)),
   verified          INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0,1)),
   display_name      TEXT NOT NULL DEFAULT '',
   commission_status TEXT NOT NULL DEFAULT 'closed' CHECK (commission_status IN ('open','closed')),
@@ -146,8 +147,9 @@ function ensureColumn(db: Db, table: string, column: string, definition: string)
 }
 
 /**
- * Rebuilds `users` when upgrading from older role CHECK constraints or `artist_verified` column
- * so all 5 roles (`user`, `artist`, `mod`, `admin`, `superadmin`) and universal `verified` work seamlessly.
+ * Rebuilds `users` when upgrading from older schemas so authority roles
+ * (`user`, `mod`, `admin`, `superadmin`) and orthogonal capability flags
+ * (`is_artist`, `verified`) work cleanly across both members and staff.
  */
 function migrateUsersTable(db: Db) {
   const row = db
@@ -156,25 +158,37 @@ function migrateUsersTable(db: Db) {
   const cols = new Set(
     (db.prepare("PRAGMA table_info(users)").all() as unknown as Array<{ name: string }>).map((c) => c.name)
   );
-  if (row?.sql?.includes("'mod'") && row.sql.includes("'admin'") && cols.has("verified")) return;
+  if (
+    row?.sql?.includes("'mod'") &&
+    row.sql.includes("'admin'") &&
+    !row.sql.includes("'artist'") &&
+    cols.has("is_artist") &&
+    cols.has("verified")
+  ) {
+    return;
+  }
 
   const verifiedSource = cols.has("verified")
-    ? "verified"
+    ? "CASE WHEN role = 'superadmin' THEN 1 ELSE verified END"
     : cols.has("artist_verified")
-      ? "artist_verified"
-      : "0";
+      ? "CASE WHEN role = 'superadmin' THEN 1 ELSE artist_verified END"
+      : "CASE WHEN role = 'superadmin' THEN 1 ELSE 0 END";
+  const isArtistSource = cols.has("is_artist")
+    ? "CASE WHEN role IN ('artist','superadmin') THEN 1 ELSE is_artist END"
+    : "CASE WHEN role IN ('artist','superadmin') THEN 1 ELSE 0 END";
   const pick = (name: string, fallback: string) => (cols.has(name) ? name : fallback);
 
   db.exec("PRAGMA foreign_keys = OFF;");
   db.exec("BEGIN IMMEDIATE;");
   try {
     db.exec(`
-      CREATE TABLE users_v3 (
+      CREATE TABLE users_v4 (
         id                INTEGER PRIMARY KEY AUTOINCREMENT,
         username          TEXT NOT NULL UNIQUE COLLATE NOCASE,
         email             TEXT NOT NULL UNIQUE COLLATE NOCASE,
         password_hash     TEXT NOT NULL,
-        role              TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user','artist','mod','admin','superadmin')),
+        role              TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user','mod','admin','superadmin')),
+        is_artist         INTEGER NOT NULL DEFAULT 0 CHECK (is_artist IN (0,1)),
         verified          INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0,1)),
         display_name      TEXT NOT NULL DEFAULT '',
         commission_status TEXT NOT NULL DEFAULT 'closed' CHECK (commission_status IN ('open','closed')),
@@ -185,12 +199,14 @@ function migrateUsersTable(db: Db) {
         locked_until      INTEGER NOT NULL DEFAULT 0,
         created_at        INTEGER NOT NULL
       );
-      INSERT INTO users_v3 (
-        id, username, email, password_hash, role, verified, display_name,
+      INSERT INTO users_v4 (
+        id, username, email, password_hash, role, is_artist, verified, display_name,
         commission_status, status, bio, social_url, failed_logins, locked_until, created_at
       )
       SELECT
-        id, username, email, password_hash, role,
+        id, username, email, password_hash,
+        CASE WHEN role = 'artist' THEN 'user' ELSE role END,
+        ${isArtistSource},
         ${verifiedSource},
         ${pick("display_name", "''")},
         ${pick("commission_status", "'closed'")},
@@ -200,7 +216,7 @@ function migrateUsersTable(db: Db) {
         failed_logins, locked_until, created_at
       FROM users;
       DROP TABLE users;
-      ALTER TABLE users_v3 RENAME TO users;
+      ALTER TABLE users_v4 RENAME TO users;
       CREATE UNIQUE INDEX IF NOT EXISTS one_superadmin ON users(role) WHERE role = 'superadmin';
     `);
     db.exec("COMMIT;");
@@ -282,7 +298,9 @@ export function openDb(dataDir: string): Db {
 
   ensureColumn(db, "users", "bio", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(db, "users", "social_url", "TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "users", "is_artist", "INTEGER NOT NULL DEFAULT 0 CHECK (is_artist IN (0,1))");
   ensureColumn(db, "users", "verified", "INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0,1))");
+  db.exec("UPDATE users SET is_artist = 1, verified = 1 WHERE role = 'superadmin';");
   ensureColumn(db, "users", "display_name", "TEXT NOT NULL DEFAULT ''");
   ensureColumn(
     db,

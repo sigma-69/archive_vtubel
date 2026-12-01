@@ -14,7 +14,7 @@ import { isHttpUrl } from "@/lib/artwork";
 import { cn } from "@/lib/utils";
 
 export function ArtistsDirectoryPage() {
-  const { user } = useAuth();
+  const { user, isArtist } = useAuth();
   const { locale } = useI18n();
   const isEn = locale === "en";
 
@@ -94,7 +94,7 @@ export function ArtistsDirectoryPage() {
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {user?.role === "user" && (
+            {user && !isArtist && (
               <Button asChild size="sm" variant="outline">
                 <Link to="/account">
                   <Palette className="h-3.5 w-3.5" />
@@ -204,7 +204,12 @@ export function ArtistsDirectoryPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <RoleBadge role={artist.role} verified={artist.verified} compact />
+                    <RoleBadge
+                      role={artist.role}
+                      isArtist={artist.isArtist}
+                      verified={artist.verified}
+                      compact
+                    />
                   </div>
 
                   <p className="line-clamp-2 min-h-[2.2rem] text-xs leading-relaxed text-[var(--muted-foreground)]">

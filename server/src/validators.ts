@@ -133,10 +133,15 @@ export const userStatusSchema = z.object({ status: z.enum(["active", "banned"]) 
 
 export const userRoleUpdateSchema = z
   .object({
-    role: z.enum(["user", "artist", "mod", "admin"]),
-    verified: z.boolean().default(false),
+    role: z.enum(["user", "mod", "admin"]).optional(),
+    isArtist: z.boolean().optional(),
+    verified: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (v) => v.role !== undefined || v.isArtist !== undefined || v.verified !== undefined,
+    "Cần chọn ít nhất một quyền để cập nhật."
+  );
 
 export const roleRequestCreateSchema = z
   .object({

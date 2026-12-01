@@ -210,7 +210,12 @@ export function ArtistProfilePage() {
                       <span className="font-mono-code text-[10.5px] uppercase tracking-wider text-[var(--primary)]">
                         {t.artist.eyebrow}
                       </span>
-                      <RoleBadge role={artist.role} verified={artist.verified} compact />
+                      <RoleBadge
+                        role={artist.role}
+                        isArtist={artist.isArtist}
+                        verified={artist.verified}
+                        compact
+                      />
                       {artist.commissionStatus === "open" && (
                         <span className="inline-flex items-center rounded-full border border-[#a9d4b8] bg-[#eaf7ef] px-2 py-0.5 text-[10px] font-medium text-[#1e6a3c]">
                           {locale === "en" ? "Commissions Open" : "Đang mở Commission"}
