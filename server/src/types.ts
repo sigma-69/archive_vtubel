@@ -1,4 +1,5 @@
 export type Role = "user" | "mod" | "admin" | "superadmin";
+export type StorageProvider = "local" | "r2" | "b2";
 export type UserStatus = "active" | "banned";
 export type CommissionStatus = "open" | "closed";
 export type ArtworkStatus = "pending" | "approved" | "rejected";
@@ -72,6 +73,8 @@ export interface ArtworkRow {
   height: number;
   bytes: number;
   file_key: string;
+  storage_provider: StorageProvider;
+  has_original: number;
   created_at: number;
   reviewed_at: number | null;
   reviewed_by: number | null;
@@ -125,6 +128,7 @@ export interface CommunityPostRow {
   image_height: number;
   image_bytes: number;
   file_key: string | null;
+  storage_provider: StorageProvider;
   created_at: number;
   reviewed_at: number | null;
   reviewed_by: number | null;

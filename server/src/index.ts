@@ -1,11 +1,14 @@
 import { createApp } from "./app.js";
-import { loadConfig } from "./config.js";
+import { loadConfig, loadEnvFileIfPresent } from "./config.js";
 
+loadEnvFileIfPresent();
 const config = loadConfig();
-const { app } = createApp(config);
+const { app, storage } = createApp(config);
 
 const server = app.listen(config.port, config.host, () => {
-  console.log(`[seal-artbook-api] http://${config.host}:${config.port} (${config.isProd ? "production" : "development"})`);
+  console.log(
+    `[seal-artbook-api] http://${config.host}:${config.port} (${config.isProd ? "production" : "development"}, storage=${storage.artworkProvider}/${storage.communityProvider})`
+  );
 });
 // Slowloris-style connection hoarding defence.
 server.headersTimeout = 30_000;

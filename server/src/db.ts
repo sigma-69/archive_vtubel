@@ -48,11 +48,13 @@ CREATE TABLE IF NOT EXISTS artworks (
   credit_url    TEXT NOT NULL DEFAULT '',
   status        TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
   reject_reason TEXT NOT NULL DEFAULT '',
-  width         INTEGER NOT NULL,
-  height        INTEGER NOT NULL,
-  bytes         INTEGER NOT NULL,
-  file_key      TEXT NOT NULL UNIQUE,
-  created_at    INTEGER NOT NULL,
+  width            INTEGER NOT NULL,
+  height           INTEGER NOT NULL,
+  bytes            INTEGER NOT NULL,
+  file_key         TEXT NOT NULL UNIQUE,
+  storage_provider TEXT NOT NULL DEFAULT 'local' CHECK (storage_provider IN ('local','r2','b2')),
+  has_original     INTEGER NOT NULL DEFAULT 0 CHECK (has_original IN (0,1)),
+  created_at       INTEGER NOT NULL,
   reviewed_at   INTEGER,
   reviewed_by   INTEGER REFERENCES users(id) ON DELETE SET NULL
 );
@@ -104,9 +106,10 @@ CREATE TABLE IF NOT EXISTS community_posts (
   has_image     INTEGER NOT NULL DEFAULT 0 CHECK (has_image IN (0,1)),
   image_width   INTEGER NOT NULL DEFAULT 0,
   image_height  INTEGER NOT NULL DEFAULT 0,
-  image_bytes   INTEGER NOT NULL DEFAULT 0,
-  file_key      TEXT UNIQUE,
-  created_at    INTEGER NOT NULL,
+  image_bytes      INTEGER NOT NULL DEFAULT 0,
+  file_key         TEXT UNIQUE,
+  storage_provider TEXT NOT NULL DEFAULT 'local' CHECK (storage_provider IN ('local','r2','b2')),
+  created_at       INTEGER NOT NULL,
   reviewed_at   INTEGER,
   reviewed_by   INTEGER REFERENCES users(id) ON DELETE SET NULL
 );
@@ -315,6 +318,24 @@ export function openDb(dataDir: string): Db {
     "TEXT NOT NULL DEFAULT '' CHECK (album IN ('','anniversary','offline','milestone'))"
   );
   ensureColumn(db, "artworks", "tags_json", "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(
+    db,
+    "artworks",
+    "storage_provider",
+    "TEXT NOT NULL DEFAULT 'local' CHECK (storage_provider IN ('local','r2','b2'))"
+  );
+  ensureColumn(
+    db,
+    "artworks",
+    "has_original",
+    "INTEGER NOT NULL DEFAULT 0 CHECK (has_original IN (0,1))"
+  );
+  ensureColumn(
+    db,
+    "community_posts",
+    "storage_provider",
+    "TEXT NOT NULL DEFAULT 'local' CHECK (storage_provider IN ('local','r2','b2'))"
+  );
   db.exec("CREATE INDEX IF NOT EXISTS artworks_album ON artworks(status, album);");
 
   const seedSetting = db.prepare(

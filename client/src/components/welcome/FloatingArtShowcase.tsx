@@ -6,6 +6,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Download,
   ExternalLink,
   FolderOpen,
   Heart,
@@ -515,6 +516,15 @@ export function ArtworkPreviewDialog({
                       </>
                     )}
                   </Button>
+
+                  {artwork.isReal && artwork.downloadUrl && (
+                    <Button asChild size="sm" variant="outline">
+                      <a href={artwork.downloadUrl} download>
+                        <Download className="h-3.5 w-3.5" />
+                        {locale === "en" ? "Download HQ" : "Tải bản gốc"}
+                      </a>
+                    </Button>
+                  )}
 
                   <Button asChild size="sm" variant="ghost">
                     <Link to={`/art/${encodeURIComponent(artwork.id)}`} onClick={onClose}>

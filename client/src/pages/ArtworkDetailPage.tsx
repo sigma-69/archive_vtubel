@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Check,
+  Download,
   FolderOpen,
   Heart,
   Link2,
@@ -331,6 +332,15 @@ export function ArtworkDetailPage() {
                     )}
                     {copied ? t.artwork.copiedShort : t.artwork.share}
                   </Button>
+
+                  {artwork.isReal && artwork.downloadUrl && (
+                    <Button asChild size="sm" variant="outline">
+                      <a href={artwork.downloadUrl} download>
+                        <Download className="h-3.5 w-3.5" />
+                        {locale === "en" ? "Download HQ" : "Tải bản gốc"}
+                      </a>
+                    </Button>
+                  )}
                 </div>
 
                 {likeHint && (

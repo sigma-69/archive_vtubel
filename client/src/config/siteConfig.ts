@@ -37,6 +37,8 @@ export interface ShowcaseArtwork {
   imageUrl?: string;
   /** Thumbnail URL used in gallery grids. */
   thumbUrl?: string;
+  /** Archival download endpoint for real artworks. */
+  downloadUrl?: string;
   creditUrl?: string;
   width?: number;
   height?: number;

@@ -23,9 +23,16 @@ import { mediaRoutes } from "./routes/media.js";
 import { requestRoutes } from "./routes/requests.js";
 import { getSiteSettings } from "./services.js";
 import { purgeExpiredSessions } from "./sessions.js";
+import { MediaStorage, type StorageDriver } from "./storage.js";
+import type { StorageProvider } from "./types.js";
 
-export function createApp(config: AppConfig) {
+export interface CreateAppOptions {
+  storageDrivers?: Partial<Record<StorageProvider, StorageDriver>>;
+}
+
+export function createApp(config: AppConfig, opts: CreateAppOptions = {}) {
   const db = openDb(config.dataDir);
+  const storage = new MediaStorage(config, opts.storageDrivers);
   purgeExpiredSessions(db, config);
   const purgeTimer = setInterval(() => purgeExpiredSessions(db, config), 60 * 60 * 1000);
   purgeTimer.unref();
@@ -79,13 +86,13 @@ export function createApp(config: AppConfig) {
     });
   });
   app.use("/api/auth", authRoutes(db, config, limiters));
-  app.use("/api/artworks", artworkRoutes(db, config));
+  app.use("/api/artworks", artworkRoutes(db, config, storage));
   app.use("/api/artists", artistRoutes(db));
-  app.use("/api/community", communityRoutes(db, config));
+  app.use("/api/community", communityRoutes(db, config, storage));
   app.use("/api/requests", requestRoutes(db));
   app.use("/api/me/artworks", myArtworkRoutes(db));
-  app.use("/api/admin", adminRoutes(db, config));
-  app.use("/media", mediaRoutes(db, config));
+  app.use("/api/admin", adminRoutes(db, config, storage));
+  app.use("/media", mediaRoutes(db, storage));
 
   app.use("/api", (_req, res) => sendError(res, 404, "not_found", "Không tìm thấy đường dẫn."));
 
@@ -104,6 +111,7 @@ export function createApp(config: AppConfig) {
     app,
     db,
     config,
+    storage,
     close() {
       clearInterval(purgeTimer);
       db.close();

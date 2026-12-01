@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
 import { Router } from "express";
 import multer from "multer";
 import type { AppConfig } from "../config.js";
@@ -8,6 +6,7 @@ import { ApiError } from "../errors.js";
 import { processImage } from "../images.js";
 import { getAuth, requireArtist, requireAuth, sendError } from "../middleware.js";
 import {
+  assertStorageQuota,
   audit,
   getArtwork,
   getGalleryMeta,
@@ -19,28 +18,16 @@ import {
   shouldAutoApprove,
   toArtworkDto,
 } from "../services.js";
+import type { MediaStorage } from "../storage.js";
 import { ARTWORK_ID, artworkFieldsSchema, listQuerySchema } from "../validators.js";
 
-export const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
-
-export function uploadPath(config: AppConfig, fileKey: string, variant: "full" | "thumb") {
-  const name = variant === "full" ? `${fileKey}.webp` : `${fileKey}.thumb.webp`;
-  return path.join(config.dataDir, "uploads", name);
-}
-
-export function removeArtworkFiles(config: AppConfig, fileKey: string) {
-  for (const variant of ["full", "thumb"] as const) {
-    fs.promises.unlink(uploadPath(config, fileKey, variant)).catch(() => undefined);
-  }
-}
-
-export function artworkRoutes(db: Db, config: AppConfig): Router {
+export function artworkRoutes(db: Db, config: AppConfig, storage: MediaStorage): Router {
   const router = Router();
 
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: {
-      fileSize: MAX_UPLOAD_BYTES,
+      fileSize: config.limits.maxUploadBytes,
       files: 1,
       fields: 12,
       fieldSize: 4096,
@@ -165,6 +152,7 @@ export function artworkRoutes(db: Db, config: AppConfig): Router {
       if (recent.c >= config.limits.uploadsPerUserPerHour) {
         return sendError(res, 429, "quota", "Bạn đã đăng quá nhiều ảnh trong 1 giờ, hãy thử lại sau.");
       }
+      assertStorageQuota(db, config, storage.artworkProvider);
       next();
     },
     upload.single("image"),
@@ -180,21 +168,24 @@ export function artworkRoutes(db: Db, config: AppConfig): Router {
 
       const autoApprove = shouldAutoApprove(db, auth.user, "artwork");
       const now = Date.now();
-      const processed = await processImage(req.file.buffer);
+      const processed = await processImage(req.file.buffer, { includeOriginal: true });
       const id = newArtworkId();
       const fileKey = newFileKey();
-      const fullPath = uploadPath(config, fileKey, "full");
-      const thumbPath = uploadPath(config, fileKey, "thumb");
+      const provider = storage.artworkProvider;
 
-      await fs.promises.writeFile(fullPath, processed.full, { flag: "wx", mode: 0o600 });
-      await fs.promises.writeFile(thumbPath, processed.thumb, { flag: "wx", mode: 0o600 });
+      assertStorageQuota(db, config, provider, processed.totalBytes);
+      await storage.putMedia(provider, fileKey, {
+        full: processed.full,
+        thumb: processed.thumb,
+        original: processed.original,
+      });
 
       try {
         db.prepare(
           `INSERT INTO artworks (id, user_id, title, description, category, album, tags_json,
              credit_handle, credit_url, status, width, height, bytes, file_key,
-             created_at, reviewed_at, reviewed_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             storage_provider, has_original, created_at, reviewed_at, reviewed_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           id,
           auth.user.id,
@@ -208,8 +199,10 @@ export function artworkRoutes(db: Db, config: AppConfig): Router {
           autoApprove ? "approved" : "pending",
           processed.width,
           processed.height,
-          processed.full.length,
+          processed.totalBytes,
           fileKey,
+          provider,
+          processed.original ? 1 : 0,
           now,
           autoApprove ? now : null,
           isSuper ? auth.user.id : null
@@ -221,7 +214,7 @@ export function artworkRoutes(db: Db, config: AppConfig): Router {
           }
         }
       } catch (err) {
-        removeArtworkFiles(config, fileKey);
+        await storage.deleteMedia(provider, fileKey);
         throw err;
       }
 
@@ -231,7 +224,7 @@ export function artworkRoutes(db: Db, config: AppConfig): Router {
     }
   );
 
-  router.delete("/:id", requireAuth, (req, res) => {
+  router.delete("/:id", requireAuth, async (req, res) => {
     const auth = getAuth(res)!;
     const id = String(req.params.id);
     if (!ARTWORK_ID.test(id)) return sendError(res, 404, "not_found", "Không tìm thấy tác phẩm.");
@@ -242,7 +235,7 @@ export function artworkRoutes(db: Db, config: AppConfig): Router {
       return sendError(res, 404, "not_found", "Không tìm thấy tác phẩm.");
     }
     db.prepare("DELETE FROM artworks WHERE id = ?").run(id);
-    removeArtworkFiles(config, row.file_key);
+    await storage.deleteMedia(row.storage_provider, row.file_key);
     audit(db, auth.user.id, isOwner ? "artwork.delete" : "artwork.delete_by_staff", id);
     res.json({ ok: true });
   });

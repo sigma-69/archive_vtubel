@@ -1,7 +1,7 @@
 import { randomInt } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { loadConfig } from "../config.js";
+import { loadConfig, loadEnvFileIfPresent } from "../config.js";
 import { openDb } from "../db.js";
 import { hashPassword, passwordPolicyError } from "../password.js";
 import { audit, createUser } from "../services.js";
@@ -32,6 +32,7 @@ function fail(message: string): never {
 }
 
 async function main() {
+  loadEnvFileIfPresent();
   const [command, ...rest] = process.argv.slice(2);
   const flags = parseFlags(rest);
   const config = loadConfig();

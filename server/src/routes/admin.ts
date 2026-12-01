@@ -23,10 +23,12 @@ import {
   toCommunityPostDto,
   toRoleRequestAdminDto,
 } from "../services.js";
+import type { MediaStorage } from "../storage.js";
 import {
   ROLE_RANK,
   type RoleRequestAdminRow,
   type RoleRequestRow,
+  type StorageProvider,
   type UserRow,
 } from "../types.js";
 import {
@@ -39,7 +41,6 @@ import {
   userRoleUpdateSchema,
   userStatusSchema,
 } from "../validators.js";
-import { removeArtworkFiles } from "./artworks.js";
 
 /**
  * Staff console API enforcing strict Separation of Duties with orthogonal capability flags:
@@ -47,12 +48,35 @@ import { removeArtworkFiles } from "./artworks.js";
  *  - `admin`: system settings (`site_settings`), appointing/revoking/banning `mod` staff, and toggling `isArtist`/`verified` on `mod` staff.
  *  - `superadmin`: full override across moderation, settings, capability flags, and appointing `admin`.
  */
-export function adminRoutes(db: Db, config: AppConfig): Router {
+export function adminRoutes(db: Db, config: AppConfig, storage: MediaStorage): Router {
   const router = Router();
   router.use(requireStaff);
 
   router.get("/stats", (_req, res) => {
     const count = (sql: string) => (db.prepare(sql).get() as unknown as { c: number }).c;
+
+    const artByProv = db
+      .prepare("SELECT storage_provider AS p, COUNT(*) AS c, COALESCE(SUM(bytes), 0) AS b FROM artworks GROUP BY storage_provider")
+      .all() as unknown as Array<{ p: StorageProvider; c: number; b: number }>;
+    const commByProv = db
+      .prepare(
+        "SELECT storage_provider AS p, COUNT(*) AS c, COALESCE(SUM(image_bytes), 0) AS b FROM community_posts WHERE has_image = 1 GROUP BY storage_provider"
+      )
+      .all() as unknown as Array<{ p: StorageProvider; c: number; b: number }>;
+
+    const providers: StorageProvider[] = ["local", "r2", "b2"];
+    const byProvider = providers.map((provider) => {
+      const a = artByProv.find((r) => r.p === provider);
+      const c = commByProv.find((r) => r.p === provider);
+      return {
+        provider,
+        artworks: Number(a?.c ?? 0),
+        communityPosts: Number(c?.c ?? 0),
+        bytes: Number(a?.b ?? 0) + Number(c?.b ?? 0),
+        softCapBytes: config.storage.softCapBytes[provider],
+      };
+    });
+
     res.json({
       pending: count("SELECT COUNT(*) AS c FROM artworks WHERE status = 'pending'"),
       approved: count("SELECT COUNT(*) AS c FROM artworks WHERE status = 'approved'"),
@@ -67,6 +91,13 @@ export function adminRoutes(db: Db, config: AppConfig): Router {
       admins: count("SELECT COUNT(*) AS c FROM users WHERE role = 'admin'"),
       pendingRequests: count("SELECT COUNT(*) AS c FROM role_requests WHERE status = 'pending'"),
       pendingCommunity: count("SELECT COUNT(*) AS c FROM community_posts WHERE status = 'pending'"),
+      storage: {
+        artworkProvider: storage.artworkProvider,
+        communityProvider: storage.communityProvider,
+        configuredProviders: storage.configuredProviders(),
+        maxUploadMb: Math.round(config.limits.maxUploadBytes / (1024 * 1024)),
+        byProvider,
+      },
     });
   });
 
@@ -119,14 +150,14 @@ export function adminRoutes(db: Db, config: AppConfig): Router {
     res.json({ item: toArtworkDto(getArtwork(db, id)!, true) });
   });
 
-  router.delete("/artworks/:id", requireModerator, (req, res) => {
+  router.delete("/artworks/:id", requireModerator, async (req, res) => {
     const auth = getAuth(res)!;
     const id = String(req.params.id);
     if (!ARTWORK_ID.test(id)) return sendError(res, 404, "not_found", "Không tìm thấy tác phẩm.");
     const row = getArtwork(db, id);
     if (!row) return sendError(res, 404, "not_found", "Không tìm thấy tác phẩm.");
     db.prepare("DELETE FROM artworks WHERE id = ?").run(id);
-    removeArtworkFiles(config, row.file_key);
+    await storage.deleteMedia(row.storage_provider, row.file_key);
     audit(db, auth.user.id, "artwork.delete_by_staff", id);
     res.json({ ok: true });
   });
@@ -158,14 +189,14 @@ export function adminRoutes(db: Db, config: AppConfig): Router {
     res.json({ item: toCommunityPostDto(getCommunityPost(db, id)!, true) });
   });
 
-  router.delete("/community/:id", requireModerator, (req, res) => {
+  router.delete("/community/:id", requireModerator, async (req, res) => {
     const auth = getAuth(res)!;
     const id = String(req.params.id);
     if (!ARTWORK_ID.test(id)) return sendError(res, 404, "not_found", "Không tìm thấy bài viết.");
     const row = getCommunityPost(db, id);
     if (!row) return sendError(res, 404, "not_found", "Không tìm thấy bài viết.");
     db.prepare("DELETE FROM community_posts WHERE id = ?").run(id);
-    if (row.file_key) removeArtworkFiles(config, row.file_key);
+    if (row.file_key) await storage.deleteMedia(row.storage_provider, row.file_key);
     audit(db, auth.user.id, "community.delete_by_staff", id);
     res.json({ ok: true });
   });

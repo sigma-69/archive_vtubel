@@ -6,9 +6,11 @@ import path from "node:path";
 import sharp from "sharp";
 import zlib from "node:zlib";
 import { createApp } from "../src/app.js";
-import { loadConfig, type RateLimits } from "../src/config.js";
+import { loadConfig, type RateLimits, type StorageConfig } from "../src/config.js";
 import type { Db } from "../src/db.js";
 import { createUser } from "../src/services.js";
+import type { StorageDriver } from "../src/storage.js";
+import type { StorageProvider } from "../src/types.js";
 
 export interface TestServer {
   base: string;
@@ -30,7 +32,11 @@ const HIGH: Partial<RateLimits> = {
 export async function startServer(
   limits: Partial<RateLimits> = {},
   useHighDefaults = true,
-  extra: { isProd?: boolean } = {}
+  extra: {
+    isProd?: boolean;
+    storage?: Partial<StorageConfig>;
+    storageDrivers?: Partial<Record<StorageProvider, StorageDriver>>;
+  } = {}
 ): Promise<TestServer> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "seal-sec-"));
   const config = loadConfig({
@@ -40,8 +46,9 @@ export async function startServer(
     allowedHosts: [],
     clientDistDir: null,
     limits: { ...(useHighDefaults ? HIGH : {}), ...limits },
+    storage: extra.storage,
   });
-  const ctx = createApp(config);
+  const ctx = createApp(config, { storageDrivers: extra.storageDrivers });
   const server = http.createServer(ctx.app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as AddressInfo).port;

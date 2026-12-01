@@ -37,6 +37,7 @@ export function toShowcase(a: ApiArtwork, locale: Locale = "vi"): ShowcaseArtwor
     isReal: true,
     imageUrl: a.imageUrl,
     thumbUrl: a.thumbUrl,
+    downloadUrl: a.downloadUrl,
     creditUrl: a.creditUrl,
     width: a.width,
     height: a.height,

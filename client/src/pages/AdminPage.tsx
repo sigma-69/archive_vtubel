@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   ExternalLink,
+  HardDrive,
   ImagePlus,
   Palette,
   Save,
@@ -48,6 +49,19 @@ interface AdminStats {
   admins: number;
   pendingRequests: number;
   pendingCommunity: number;
+  storage?: {
+    artworkProvider: string;
+    communityProvider: string;
+    configuredProviders: string[];
+    maxUploadMb: number;
+    byProvider: Array<{
+      provider: string;
+      artworks: number;
+      communityPosts: number;
+      bytes: number;
+      softCapBytes: number | null;
+    }>;
+  };
 }
 
 interface AdminUserRow {
@@ -795,7 +809,97 @@ export function AdminPage() {
 
           {/* 4. System Settings (Admin + SuperAdmin ONLY) */}
           {isSystemAdmin && (
-            <TabsContent value="settings">
+            <TabsContent value="settings" className="space-y-5">
+              {stats?.storage && (
+                <section className="max-w-2xl space-y-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-6">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h2 className="flex items-center gap-2 text-sm font-semibold">
+                        <HardDrive className="h-4 w-4 text-[var(--primary)]" />
+                        {isEn ? "Media Storage & Multi-Provider Routing" : "Lưu trữ ảnh & Định tuyến đa nhà cung cấp"}
+                      </h2>
+                      <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
+                        {isEn
+                          ? "Configured via server/.env (local, Cloudflare R2, Backblaze B2). Switching providers keeps all existing artworks readable."
+                          : "Cấu hình qua server/.env (local, Cloudflare R2, Backblaze B2). Đổi nhà cung cấp không ảnh hưởng ảnh cũ."}
+                      </p>
+                    </div>
+                    <Badge variant="secondary" className="font-mono-code text-[10px]">
+                      Max {stats.storage.maxUploadMb} MB / file
+                    </Badge>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 text-xs">
+                    <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-paper)]/70 px-3.5 py-2.5">
+                      <div className="text-[11px] text-[var(--muted-foreground)]">
+                        {isEn ? "Active Gallery Storage" : "Kho Phòng Tranh hiện tại"}
+                      </div>
+                      <div className="font-mono-code mt-0.5 text-sm font-semibold uppercase text-[var(--primary)]">
+                        {stats.storage.artworkProvider}
+                      </div>
+                    </div>
+                    <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-paper)]/70 px-3.5 py-2.5">
+                      <div className="text-[11px] text-[var(--muted-foreground)]">
+                        {isEn ? "Active Community Storage" : "Kho Góc Cộng Đồng hiện tại"}
+                      </div>
+                      <div className="font-mono-code mt-0.5 text-sm font-semibold uppercase text-[var(--primary)]">
+                        {stats.storage.communityProvider}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    {stats.storage.byProvider.map((row) => {
+                      const configured = stats.storage!.configuredProviders.includes(row.provider);
+                      const mb = row.bytes / (1024 * 1024);
+                      const capGb = row.softCapBytes ? row.softCapBytes / (1024 * 1024 * 1024) : null;
+                      const capMb = row.softCapBytes ? row.softCapBytes / (1024 * 1024) : 10240;
+                      const pct = Math.min(100, (mb / capMb) * 100);
+                      const nearCap = row.softCapBytes !== null && pct >= 85;
+                      return (
+                        <div
+                          key={row.provider}
+                          className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5 text-xs space-y-1.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono-code font-semibold uppercase">{row.provider}</span>
+                              <Badge variant={configured ? "secondary" : "outline"} className="text-[10px]">
+                                {configured
+                                  ? isEn
+                                    ? "Connected"
+                                    : "Đã kết nối"
+                                  : isEn
+                                    ? "Not configured"
+                                    : "Chưa cấu hình"}
+                              </Badge>
+                              {capGb !== null && (
+                                <Badge variant={nearCap ? "gold" : "outline"} className="text-[10px]">
+                                  {isEn
+                                    ? `Soft cap ${capGb.toFixed(1)} GB`
+                                    : `Khóa mềm ${capGb.toFixed(1)} GB`}
+                                </Badge>
+                              )}
+                            </div>
+                            <span className="font-mono-code text-[11px] text-[var(--muted-foreground)]">
+                              {row.artworks} {isEn ? "art" : "tranh"} · {row.communityPosts}{" "}
+                              {isEn ? "posts" : "bài"} · {mb.toFixed(2)} MB
+                              {capGb !== null ? ` / ${capGb.toFixed(1)} GB` : ""}
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--secondary)]">
+                            <div
+                              className={`h-full rounded-full transition-all ${nearCap ? "bg-[#c97a2b]" : "bg-[var(--primary)]"}`}
+                              style={{ width: `${Math.max(pct, row.bytes > 0 ? 1 : 0)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
               {settings && (
                 <form
                   onSubmit={onSaveSettings}

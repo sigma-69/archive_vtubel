@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import { Router, type RequestHandler } from "express";
 import multer from "multer";
 import type { AppConfig } from "../config.js";
@@ -6,6 +5,7 @@ import type { Db } from "../db.js";
 import { processImage } from "../images.js";
 import { getAuth, requireAuth, sendError } from "../middleware.js";
 import {
+  assertStorageQuota,
   audit,
   getCommunityPost,
   getSiteSettings,
@@ -16,20 +16,20 @@ import {
   shouldAutoApprove,
   toCommunityPostDto,
 } from "../services.js";
+import type { MediaStorage } from "../storage.js";
 import { ARTWORK_ID, communityListQuerySchema, communityPostFieldsSchema } from "../validators.js";
-import { MAX_UPLOAD_BYTES, removeArtworkFiles, uploadPath } from "./artworks.js";
 
 /**
  * Community space for all signed-in members (letters, offline/goods moments, art prompts).
  * Kept completely separate from the artist-only `/api/artworks` gallery.
  */
-export function communityRoutes(db: Db, config: AppConfig): Router {
+export function communityRoutes(db: Db, config: AppConfig, storage: MediaStorage): Router {
   const router = Router();
 
   const upload = multer({
     storage: multer.memoryStorage(),
     limits: {
-      fileSize: MAX_UPLOAD_BYTES,
+      fileSize: config.limits.maxUploadBytes,
       files: 1,
       fields: 8,
       fieldSize: 4096,
@@ -124,21 +124,20 @@ export function communityRoutes(db: Db, config: AppConfig): Router {
       let width = 0;
       let height = 0;
       let bytes = 0;
+      const provider = storage.communityProvider;
 
       if (req.file) {
-        const processed = await processImage(req.file.buffer);
+        assertStorageQuota(db, config, provider);
+        const processed = await processImage(req.file.buffer, { includeOriginal: false });
+        assertStorageQuota(db, config, provider, processed.totalBytes);
         fileKey = newFileKey();
         width = processed.width;
         height = processed.height;
-        bytes = processed.full.length;
+        bytes = processed.totalBytes;
 
-        await fs.promises.writeFile(uploadPath(config, fileKey, "full"), processed.full, {
-          flag: "wx",
-          mode: 0o600,
-        });
-        await fs.promises.writeFile(uploadPath(config, fileKey, "thumb"), processed.thumb, {
-          flag: "wx",
-          mode: 0o600,
+        await storage.putMedia(provider, fileKey, {
+          full: processed.full,
+          thumb: processed.thumb,
         });
       }
 
@@ -147,9 +146,9 @@ export function communityRoutes(db: Db, config: AppConfig): Router {
           `INSERT INTO community_posts (
              id, user_id, type, title, body, card_tone, status,
              has_image, image_width, image_height, image_bytes, file_key,
-             created_at, reviewed_at, reviewed_by
+             storage_provider, created_at, reviewed_at, reviewed_by
            )
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           id,
           auth.user.id,
@@ -163,12 +162,13 @@ export function communityRoutes(db: Db, config: AppConfig): Router {
           height,
           bytes,
           fileKey,
+          provider,
           now,
           autoApprove ? now : null,
           isStaff ? auth.user.id : null
         );
       } catch (err) {
-        if (fileKey) removeArtworkFiles(config, fileKey);
+        if (fileKey) await storage.deleteMedia(provider, fileKey);
         throw err;
       }
 
@@ -217,7 +217,7 @@ export function communityRoutes(db: Db, config: AppConfig): Router {
     res.json({ liked: false, likeCount: Number(countRow.c) });
   });
 
-  router.delete("/posts/:id", requireAuth, (req, res) => {
+  router.delete("/posts/:id", requireAuth, async (req, res) => {
     const auth = getAuth(res)!;
     const id = String(req.params.id);
     if (!ARTWORK_ID.test(id)) return sendError(res, 404, "not_found", "Không tìm thấy bài viết.");
@@ -228,7 +228,7 @@ export function communityRoutes(db: Db, config: AppConfig): Router {
       return sendError(res, 404, "not_found", "Không tìm thấy bài viết.");
     }
     db.prepare("DELETE FROM community_posts WHERE id = ?").run(id);
-    if (row.file_key) removeArtworkFiles(config, row.file_key);
+    if (row.file_key) await storage.deleteMedia(row.storage_provider, row.file_key);
     audit(db, auth.user.id, isOwner ? "community.delete" : "community.delete_by_staff", id);
     res.json({ ok: true });
   });

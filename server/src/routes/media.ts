@@ -1,33 +1,65 @@
 import { Router, type Response } from "express";
-import type { AppConfig } from "../config.js";
 import type { Db } from "../db.js";
 import { getAuth, sendError } from "../middleware.js";
 import { getArtwork, getCommunityPost } from "../services.js";
+import type { MediaStorage, MediaVariant } from "../storage.js";
+import type { StorageProvider } from "../types.js";
 import { ARTWORK_ID } from "../validators.js";
-import { uploadPath } from "./artworks.js";
 
-function sendHardenedWebp(
+function safeDownloadFilename(title: string, id: string): string {
+  const ascii = title
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .toLowerCase()
+    .slice(0, 48);
+  const slug = ascii || "artwork";
+  return `${slug}-${id.slice(0, 6)}.webp`;
+}
+
+async function streamHardenedWebp(
   res: Response,
-  config: AppConfig,
+  storage: MediaStorage,
+  provider: StorageProvider,
   fileKey: string,
-  variant: "full" | "thumb",
+  variant: MediaVariant,
   isPublic: boolean,
-  onNotFound: () => void
+  onNotFound: () => void,
+  opts: { downloadFilename?: string; fallbackVariant?: MediaVariant } = {}
 ) {
+  let opened = await storage.openStream(provider, fileKey, variant);
+  if (!opened && opts.fallbackVariant) {
+    opened = await storage.openStream(provider, fileKey, opts.fallbackVariant);
+  }
+  if (!opened) return onNotFound();
+
   res.setHeader("Content-Type", "image/webp");
   res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
   res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
   res.setHeader("Vary", "Cookie");
-  res.setHeader("Cache-Control", isPublic ? "public, max-age=3600" : "private, no-store");
-  res.sendFile(uploadPath(config, fileKey, variant), { dotfiles: "deny" }, (err) => {
-    if (err && !res.headersSent) onNotFound();
+  res.setHeader(
+    "Cache-Control",
+    isPublic ? "public, max-age=31536000, immutable" : "private, no-store"
+  );
+  if (opts.downloadFilename) {
+    res.setHeader("Content-Disposition", `attachment; filename="${opts.downloadFilename}"`);
+  }
+  if (opened.contentLength !== undefined) {
+    res.setHeader("Content-Length", String(opened.contentLength));
+  }
+
+  opened.stream.on("error", () => {
+    if (!res.headersSent) onNotFound();
+    else res.end();
   });
+  opened.stream.pipe(res);
 }
 
-export function mediaRoutes(db: Db, config: AppConfig): Router {
+export function mediaRoutes(db: Db, storage: MediaStorage): Router {
   const router = Router();
 
-  router.get("/community/:id/:variant", (req, res) => {
+  router.get("/community/:id/:variant", async (req, res) => {
     const id = String(req.params.id);
     const variant = String(req.params.variant);
     const notFound = () => sendError(res, 404, "not_found", "Không tìm thấy ảnh.");
@@ -47,10 +79,45 @@ export function mediaRoutes(db: Db, config: AppConfig): Router {
       if (!allowed) return notFound();
     }
 
-    sendHardenedWebp(res, config, row.file_key, variant, isPublic, notFound);
+    await streamHardenedWebp(res, storage, row.storage_provider, row.file_key, variant, isPublic, notFound);
   });
 
-  router.get("/:id/:variant", (req, res) => {
+  router.get("/:id/download", async (req, res) => {
+    const id = String(req.params.id);
+    const notFound = () => sendError(res, 404, "not_found", "Không tìm thấy ảnh.");
+    if (!ARTWORK_ID.test(id)) return notFound();
+
+    const row = getArtwork(db, id);
+    if (!row) return notFound();
+
+    const isPublic = row.status === "approved";
+    if (!isPublic) {
+      const auth = getAuth(res);
+      const allowed =
+        !!auth &&
+        (auth.user.id === row.user_id ||
+          auth.user.role === "mod" ||
+          auth.user.role === "superadmin");
+      if (!allowed) return notFound();
+    }
+
+    const preferred: MediaVariant = row.has_original ? "original" : "full";
+    await streamHardenedWebp(
+      res,
+      storage,
+      row.storage_provider,
+      row.file_key,
+      preferred,
+      isPublic,
+      notFound,
+      {
+        downloadFilename: safeDownloadFilename(row.title, row.id),
+        fallbackVariant: preferred === "original" ? "full" : undefined,
+      }
+    );
+  });
+
+  router.get("/:id/:variant", async (req, res) => {
     const id = String(req.params.id);
     const variant = String(req.params.variant);
     const notFound = () => sendError(res, 404, "not_found", "Không tìm thấy ảnh.");
@@ -70,7 +137,7 @@ export function mediaRoutes(db: Db, config: AppConfig): Router {
       if (!allowed) return notFound();
     }
 
-    sendHardenedWebp(res, config, row.file_key, variant, isPublic, notFound);
+    await streamHardenedWebp(res, storage, row.storage_provider, row.file_key, variant, isPublic, notFound);
   });
 
   return router;

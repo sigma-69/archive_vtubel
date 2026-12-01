@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { z } from "zod";
+import type { AppConfig } from "./config.js";
 import type { Db } from "./db.js";
 import { ApiError } from "./errors.js";
 import { hashPassword } from "./password.js";
@@ -11,8 +12,43 @@ import type {
   RoleRequestAdminRow,
   RoleRequestRow,
   SiteSettings,
+  StorageProvider,
   UserRow,
 } from "./types.js";
+
+export function getProviderUsageBytes(db: Db, provider: StorageProvider): number {
+  const art = db
+    .prepare("SELECT COALESCE(SUM(bytes), 0) AS b FROM artworks WHERE storage_provider = ?")
+    .get(provider) as unknown as { b: number };
+  const comm = db
+    .prepare(
+      "SELECT COALESCE(SUM(image_bytes), 0) AS b FROM community_posts WHERE has_image = 1 AND storage_provider = ?"
+    )
+    .get(provider) as unknown as { b: number };
+  return Number(art.b ?? 0) + Number(comm.b ?? 0);
+}
+
+/**
+ * Enforces per-provider soft storage caps (default 9.5 GB on R2/B2) BEFORE uploading
+ * so cloud storage never accidentally crosses the 10 GB free-tier threshold.
+ */
+export function assertStorageQuota(
+  db: Db,
+  config: AppConfig,
+  provider: StorageProvider,
+  incomingBytes = 0
+): void {
+  const cap = config.storage.softCapBytes[provider];
+  if (cap === null) return;
+  const used = getProviderUsageBytes(db, provider);
+  if (used + incomingBytes > cap) {
+    throw new ApiError(
+      507,
+      "storage_quota_reached",
+      "Kho lưu trữ ảnh đã chạm ngưỡng bảo vệ gói miễn phí (9.5 GB). Hãy liên hệ quản trị hệ thống để mở rộng hoặc chuyển kho."
+    );
+  }
+}
 
 export function getSiteSettings(db: Db): SiteSettings {
   const rows = db.prepare("SELECT key, value FROM site_settings").all() as unknown as Array<{
@@ -189,6 +225,8 @@ export function toArtworkDto(row: ArtworkListRow, includePrivate = false, sort: 
     liked: Boolean(row.viewer_liked),
     imageUrl: `/media/${row.id}/full`,
     thumbUrl: `/media/${row.id}/thumb`,
+    downloadUrl: `/media/${row.id}/download`,
+    hasOriginal: Boolean(row.has_original),
     ...(includePrivate ? { status: row.status, rejectReason: row.reject_reason } : {}),
   };
 }

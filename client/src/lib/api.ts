@@ -43,6 +43,8 @@ export interface ApiArtwork {
   liked: boolean;
   imageUrl: string;
   thumbUrl: string;
+  downloadUrl?: string;
+  hasOriginal?: boolean;
   status?: ArtworkStatus;
   rejectReason?: string;
 }

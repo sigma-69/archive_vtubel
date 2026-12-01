@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { after, before, describe, it } from "node:test";
 import sharp from "sharp";
+import type { StorageDriver } from "../src/storage.js";
+import type { StorageProvider } from "../src/types.js";
 import {
   Client,
   makeJpeg,
@@ -692,7 +695,7 @@ describe("G. Upload hardening", () => {
     assert.equal(full.subarray(0, 4).toString(), "RIFF");
     assert.equal(full.subarray(8, 12).toString(), "WEBP");
     for (const f of fs.readdirSync(uploadsDir())) {
-      assert.match(f, /^[a-f0-9]{48}(\.thumb)?\.webp$/, `unexpected file ${f}`);
+      assert.match(f, /^[a-f0-9]{48}(\.(thumb|original))?\.webp$/, `unexpected file ${f}`);
     }
     assert.ok(!fs.readdirSync(srv.dataDir).some((f) => f.includes("evil")));
     await alice.del(`/api/artworks/${res.body.item.id}`);
@@ -856,6 +859,7 @@ describe("H. Moderation flow & media delivery", () => {
     await new Promise((r) => setTimeout(r, 150));
     assert.ok(!fs.existsSync(path.join(uploadsDir(), `${key}.webp`)));
     assert.ok(!fs.existsSync(path.join(uploadsDir(), `${key}.thumb.webp`)));
+    assert.ok(!fs.existsSync(path.join(uploadsDir(), `${key}.original.webp`)));
     assert.equal((await alice.get(`/media/${id}/full`)).status, 404);
   });
 
@@ -1754,5 +1758,164 @@ describe("N. Separation of Duties: Mod (Content) vs Admin (Settings) vs Super Ad
     await admin.del(`/api/artworks/${sysArtPending.body.item.id}`);
     await admin.del(`/api/admin/community/${modComm.body.item.id}`);
     await admin.del(`/api/admin/community/${sysComm.body.item.id}`);
+  });
+});
+
+// =============================================================================================
+describe("O. 3-Tier Archival Image Quality & Multi-Provider Storage Routing", () => {
+  function createMemoryDriver(name: StorageProvider): {
+    driver: StorageDriver;
+    store: Map<string, Buffer>;
+  } {
+    const store = new Map<string, Buffer>();
+    const driver: StorageDriver = {
+      name,
+      async put(key, body) {
+        store.set(key, Buffer.from(body));
+      },
+      async getStream(key) {
+        const buf = store.get(key);
+        if (!buf) return null;
+        return { stream: Readable.from(buf), contentLength: buf.length };
+      },
+      async getBuffer(key) {
+        const buf = store.get(key);
+        return buf ? Buffer.from(buf) : null;
+      },
+      async delete(keys) {
+        for (const k of keys) store.delete(k);
+      },
+      async healthCheck() {
+        return { ok: true, detail: `memory:${name}` };
+      },
+    };
+    return { driver, store };
+  }
+
+  it("saves 3-tier sRGB WebP with alpha intact, strips EXIF, and enforces download ACL/headers", async () => {
+    const alphaPng = await sharp({
+      create: { width: 120, height: 90, channels: 4, background: { r: 72, g: 138, b: 196, alpha: 0.45 } },
+    })
+      .png()
+      .toBuffer();
+
+    const up = await alice.upload(alphaPng, { fields: { title: "Tranh Hải Cẩu Alpha!" } });
+    assert.equal(up.status, 201);
+    const id = up.body.item.id;
+    assert.equal(up.body.item.hasOriginal, true);
+    assert.equal(up.body.item.downloadUrl, `/media/${id}/download`);
+
+    // Pending download is hidden from guests (404), allowed for owner with private/no-store
+    const guest = new Client(srv);
+    assert.equal((await guest.get(`/media/${id}/download`)).status, 404);
+    const ownerDl = await alice.get(`/media/${id}/download`);
+    assert.equal(ownerDl.status, 200);
+    assert.match(ownerDl.headers.get("cache-control") ?? "", /private/);
+    assert.match(ownerDl.headers.get("content-disposition") ?? "", /^attachment; filename="tranh-hai-cau-alpha-/);
+
+    // Approve -> public immutable archival download with preserved alpha channel
+    assert.equal((await admin.post(`/api/admin/artworks/${id}/review`, { decision: "approve" })).status, 200);
+    const pubDl = await fetch(`${srv.base}/media/${id}/download`);
+    assert.equal(pubDl.status, 200);
+    assert.equal(pubDl.headers.get("content-type"), "image/webp");
+    assert.match(pubDl.headers.get("cache-control") ?? "", /immutable/);
+    assert.match(pubDl.headers.get("content-security-policy") ?? "", /sandbox/);
+    const dlBuf = Buffer.from(await pubDl.arrayBuffer());
+    const meta = await sharp(dlBuf).metadata();
+    assert.equal(meta.format, "webp");
+    assert.equal(meta.hasAlpha, true);
+    assert.equal(meta.width, 120);
+    assert.equal(meta.height, 90);
+
+    await alice.del(`/api/artworks/${id}`);
+  });
+
+  it("routes artworks to R2 and community photos to B2 independently while serving legacy local rows", async () => {
+    const r2 = createMemoryDriver("r2");
+    const b2 = createMemoryDriver("b2");
+    const multiSrv = await startServer({}, true, {
+      storage: { artworkProvider: "r2", communityProvider: "b2" },
+      storageDrivers: { r2: r2.driver, b2: b2.driver },
+    });
+
+    try {
+      await seedSuperadmin(multiSrv, ADMIN_PASS);
+      const owner = new Client(multiSrv);
+      assert.equal((await owner.login("kiki_owner", ADMIN_PASS)).status, 200);
+
+      // Artwork writes all 3 variants into R2 only (0 files in B2 or local uploads)
+      const artRes = await owner.upload(await makePng(160, 120), { fields: { title: "R2 Artwork" } });
+      assert.equal(artRes.status, 201, artRes.text);
+      const artId = artRes.body.item.id;
+      assert.equal(r2.store.size, 3, "thumb + full + original stored in R2");
+      assert.equal(b2.store.size, 0);
+
+      // Community photo writes 2 variants into B2 only
+      const form = new FormData();
+      form.append("type", "moment");
+      form.append("title", "B2 Community Photo");
+      form.append("body", "Stored cleanly in Backblaze B2!");
+      form.append("image", new Blob([new Uint8Array(await makeJpeg(100, 80))], { type: "image/jpeg" }), "photo.jpg");
+      const commRes = await owner.request("POST", "/api/community/posts", { form });
+      assert.equal(commRes.status, 201, commRes.text);
+      const postId = commRes.body.item.id;
+      assert.equal(b2.store.size, 2, "thumb + full stored in B2");
+
+      // Both media endpoints stream cleanly from their respective providers
+      const guest = new Client(multiSrv);
+      assert.equal((await guest.get(`/media/${artId}/full`)).status, 200);
+      assert.equal((await guest.get(`/media/${artId}/download`)).status, 200);
+      assert.equal((await guest.get(`/media/community/${postId}/full`)).status, 200);
+
+      // Staff stats accurately report configured providers & per-provider byte totals
+      const stats = await owner.get("/api/admin/stats");
+      assert.equal(stats.status, 200);
+      assert.equal(stats.body.storage.artworkProvider, "r2");
+      assert.equal(stats.body.storage.communityProvider, "b2");
+      assert.deepEqual(stats.body.storage.configuredProviders, ["local", "r2", "b2"]);
+      const r2Row = stats.body.storage.byProvider.find((p: any) => p.provider === "r2");
+      const b2Row = stats.body.storage.byProvider.find((p: any) => p.provider === "b2");
+      assert.equal(r2Row.artworks, 1);
+      assert.ok(r2Row.bytes > 0);
+      assert.equal(b2Row.communityPosts, 1);
+      assert.ok(b2Row.bytes > 0);
+
+      // Deleting removes all variants from the exact provider recorded on each row
+      assert.equal((await owner.del(`/api/artworks/${artId}`)).status, 200);
+      assert.equal(r2.store.size, 0);
+      assert.equal((await owner.del(`/api/community/posts/${postId}`)).status, 200);
+      assert.equal(b2.store.size, 0);
+    } finally {
+      await multiSrv.close();
+    }
+  });
+
+  it("enforces soft storage cap (507) before writing to cloud storage so free tier is never exceeded", async () => {
+    const r2 = createMemoryDriver("r2");
+    const cappedSrv = await startServer({}, true, {
+      storage: {
+        artworkProvider: "r2",
+        communityProvider: "r2",
+        softCapBytes: { local: null, r2: 120, b2: null },
+      },
+      storageDrivers: { r2: r2.driver },
+    });
+
+    try {
+      await seedSuperadmin(cappedSrv, ADMIN_PASS);
+      const owner = new Client(cappedSrv);
+      assert.equal((await owner.login("kiki_owner", ADMIN_PASS)).status, 200);
+
+      const blocked = await owner.upload(await makePng(160, 120), { fields: { title: "Over Soft Cap" } });
+      assert.equal(blocked.status, 507);
+      assert.equal(blocked.body.error.code, "storage_quota_reached");
+      assert.equal(r2.store.size, 0, "no objects may be written to R2 once soft cap would be exceeded");
+
+      const stats = await owner.get("/api/admin/stats");
+      const r2Row = stats.body.storage.byProvider.find((p: any) => p.provider === "r2");
+      assert.equal(r2Row.softCapBytes, 120);
+    } finally {
+      await cappedSrv.close();
+    }
   });
 });
