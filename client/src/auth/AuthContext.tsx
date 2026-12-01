@@ -7,21 +7,36 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, setCsrfToken, type ApiUser } from "@/lib/api";
+import { api, setCsrfToken, type ApiUser, type CommissionStatus } from "@/lib/api";
 
 interface Session {
   user: ApiUser | null;
   csrfToken: string | null;
 }
 
+export interface ProfilePatch {
+  displayName?: string;
+  bio: string;
+  socialUrl: string;
+  commissionStatus?: CommissionStatus;
+}
+
 interface AuthValue {
   status: "loading" | "ready";
   user: ApiUser | null;
   isAdmin: boolean;
+  isSuperAdmin: boolean;
+  isSystemAdmin: boolean;
+  isMod: boolean;
+  isStaff: boolean;
+  isArtist: boolean;
+  canUploadArtwork: boolean;
+  isVerified: boolean;
   login: (identifier: string, password: string) => Promise<ApiUser>;
   register: (username: string, email: string, password: string) => Promise<ApiUser>;
   logout: () => Promise<void>;
-  updateProfile: (bio: string, socialUrl: string) => Promise<ApiUser>;
+  refreshMe: () => Promise<ApiUser | null>;
+  updateProfile: (patch: ProfilePatch) => Promise<ApiUser>;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -34,6 +49,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCsrfToken(session.csrfToken);
     setUser(session.user);
   }, []);
+
+  const refreshMe = useCallback(async () => {
+    const session = await api.get<Session>("/api/auth/me");
+    apply(session);
+    return session.user;
+  }, [apply]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -73,24 +94,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [apply]);
 
-  const updateProfile = useCallback(async (bio: string, socialUrl: string) => {
-    const res = await api.post<{ user: ApiUser }>("/api/auth/profile", { bio, socialUrl });
+  const updateProfile = useCallback(async (patch: ProfilePatch) => {
+    const res = await api.post<{ user: ApiUser }>("/api/auth/profile", patch);
     setUser(res.user);
     return res.user;
   }, []);
 
-  const value = useMemo<AuthValue>(
-    () => ({
+  const value = useMemo<AuthValue>(() => {
+    const role = user?.role;
+    const isSuperAdmin = role === "superadmin";
+    const isSystemAdmin = role === "admin" || isSuperAdmin;
+    const isMod = role === "mod" || isSuperAdmin;
+    const isStaff = role === "mod" || role === "admin" || isSuperAdmin;
+    const isArtist = role === "artist" || isSuperAdmin;
+    const canUploadArtwork = role === "artist" || role === "mod" || isSuperAdmin;
+    return {
       status,
       user,
-      isAdmin: user?.role === "superadmin",
+      isAdmin: isSuperAdmin,
+      isSuperAdmin,
+      isSystemAdmin,
+      isMod,
+      isStaff,
+      isArtist,
+      canUploadArtwork,
+      isVerified: Boolean(user?.verified),
       login,
       register,
       logout,
+      refreshMe,
       updateProfile,
-    }),
-    [status, user, login, register, logout, updateProfile]
-  );
+    };
+  }, [status, user, login, register, logout, refreshMe, updateProfile]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

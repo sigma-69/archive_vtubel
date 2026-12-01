@@ -1,4 +1,5 @@
 import type { Locale } from "@/i18n/translations";
+import type { UserRole } from "@/lib/api";
 
 export type MemoryAlbumId = "" | "anniversary" | "offline" | "milestone";
 
@@ -21,6 +22,8 @@ export interface ShowcaseArtwork {
   creatorHandle: string;
   /** Username linked to `/artist/:username` when backed by a DB record. */
   uploader?: string;
+  uploaderRole?: UserRole;
+  uploaderVerified?: boolean;
   note: string;
   aspectRatio: "portrait" | "landscape" | "square";
   palette: [string, string, string];
@@ -223,8 +226,10 @@ const LOCALIZED_CONTENT: Record<Locale, LocalizedSiteContent> = {
         ],
       },
       {
-        heading: "Kênh kết nối",
+        heading: "Cộng đồng",
         links: [
+          { label: "Danh bạ Họa sĩ", to: "/artists" },
+          { label: "Góc Cộng Đồng", to: "/community" },
           { label: "YouTube ↗", to: "#socials" },
           { label: "X / Twitter ↗", to: "#socials" },
         ],
@@ -371,8 +376,10 @@ const LOCALIZED_CONTENT: Record<Locale, LocalizedSiteContent> = {
         ],
       },
       {
-        heading: "Socials",
+        heading: "Community",
         links: [
+          { label: "Artist Directory", to: "/artists" },
+          { label: "Community Wall", to: "/community" },
           { label: "YouTube ↗", to: "#socials" },
           { label: "X / Twitter ↗", to: "#socials" },
         ],

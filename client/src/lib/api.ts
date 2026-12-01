@@ -1,16 +1,25 @@
 import type { MemoryAlbumId } from "@/config/siteConfig";
 
+export type UserRole = "user" | "artist" | "mod" | "admin" | "superadmin";
+export type CommissionStatus = "open" | "closed";
+export type ArtworkStatus = "pending" | "approved" | "rejected";
+export type RoleRequestType = "artist_upgrade" | "verified_badge";
+export type RoleRequestStatus = "pending" | "approved" | "rejected";
+export type CommunityPostType = "letter" | "moment" | "prompt";
+export type CommunityCardTone = "glacier" | "gold" | "snow";
+
 export interface ApiUser {
   id: number;
   username: string;
   email: string;
-  role: "user" | "superadmin";
+  role: UserRole;
+  verified: boolean;
+  displayName: string;
+  commissionStatus: CommissionStatus;
   bio: string;
   socialUrl: string;
   createdAt: number;
 }
-
-export type ArtworkStatus = "pending" | "approved" | "rejected";
 
 export interface ApiArtwork {
   id: string;
@@ -25,6 +34,8 @@ export interface ApiArtwork {
   width: number;
   height: number;
   uploader: string;
+  uploaderRole?: UserRole;
+  uploaderVerified?: boolean;
   createdAt: number;
   likeCount: number;
   liked: boolean;
@@ -50,6 +61,10 @@ export interface GalleryMeta {
 
 export interface PublicArtist {
   username: string;
+  displayName: string;
+  role: UserRole;
+  verified: boolean;
+  commissionStatus: CommissionStatus;
   bio: string;
   socialUrl: string;
   joinedAt: number;
@@ -61,6 +76,70 @@ export interface ArtistProfileResponse {
   artist: PublicArtist;
   items: ApiArtwork[];
   nextCursor: string | null;
+}
+
+export interface ApiRoleRequest {
+  id: number;
+  type: RoleRequestType;
+  displayName: string;
+  portfolioUrl: string;
+  note: string;
+  status: RoleRequestStatus;
+  rejectReason: string;
+  createdAt: number;
+  reviewedAt: number | null;
+}
+
+export interface ApiAdminRoleRequest extends ApiRoleRequest {
+  userId: number;
+  username: string;
+  email: string;
+  userRole: UserRole;
+  userVerified: boolean;
+  approvedArtworks: number;
+  approvedPosts: number;
+}
+
+export interface ApiCommunityPost {
+  id: string;
+  cursor: string;
+  type: CommunityPostType;
+  title: string;
+  body: string;
+  cardTone: CommunityCardTone;
+  author: {
+    username: string;
+    displayName: string;
+    role: UserRole;
+    verified: boolean;
+  };
+  hasImage: boolean;
+  imageWidth: number;
+  imageHeight: number;
+  imageUrl: string | null;
+  thumbUrl: string | null;
+  createdAt: number;
+  likeCount: number;
+  liked: boolean;
+  status?: ArtworkStatus;
+  rejectReason?: string;
+}
+
+export interface CommunityPage {
+  items: ApiCommunityPost[];
+  nextCursor: string | null;
+}
+
+export interface PublicSiteSettings {
+  registrationOpen: boolean;
+  uploadsEnabled: boolean;
+  communityEnabled: boolean;
+  announcementBanner: string;
+}
+
+export interface SiteSettings extends PublicSiteSettings {
+  requireApprovalForVerified: boolean;
+  maxPendingPerUser: number | null;
 }
 
 export class ApiRequestError extends Error {

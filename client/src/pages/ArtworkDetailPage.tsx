@@ -13,6 +13,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
+import { VerifiedTick } from "@/components/RoleBadge";
 import { SiteHeader } from "@/components/SiteHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -358,8 +359,9 @@ export function ArtworkDetailPage() {
                         {artwork.uploader.slice(0, 1)}
                       </span>
                       <div className="min-w-0">
-                        <div className="truncate text-xs font-semibold text-[var(--foreground)]">
-                          @{artwork.uploader}
+                        <div className="flex items-center gap-1 truncate text-xs font-semibold text-[var(--foreground)]">
+                          <span className="truncate">@{artwork.uploader}</span>
+                          {artwork.uploaderVerified && <VerifiedTick className="h-3.5 w-3.5" />}
                         </div>
                         <div className="inline-flex items-center gap-1 text-[10.5px] text-[var(--muted-foreground)]">
                           <User className="h-3 w-3" />

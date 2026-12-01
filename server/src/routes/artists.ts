@@ -1,17 +1,91 @@
 import { Router } from "express";
 import type { Db } from "../db.js";
 import { getAuth, sendError } from "../middleware.js";
-import { listArtworks, parseInput, toArtworkDto } from "../services.js";
-import type { UserRow } from "../types.js";
-import { listQuerySchema, usernameSchema } from "../validators.js";
+import { escapeLike, listArtworks, parseInput, toArtworkDto } from "../services.js";
+import type { CommissionStatus, Role, UserRow } from "../types.js";
+import { artistDirectoryQuerySchema, listQuerySchema, usernameSchema } from "../validators.js";
+
+interface ArtistDirectoryRow {
+  username: string;
+  display_name: string;
+  role: Role;
+  verified: number;
+  commission_status: CommissionStatus;
+  bio: string;
+  social_url: string;
+  created_at: number;
+  artwork_count: number;
+  total_likes: number;
+}
 
 /**
- * Public artist portfolio endpoint.
- * Strictly omits sensitive account fields (email, password_hash, role, status)
- * and only exposes approved artworks for active accounts.
+ * Public artist directory and portfolio endpoints.
+ * Only exposes active `artist` and `superadmin` accounts (omits regular `user`, `mod`, `admin`
+ * accounts, banned accounts, and private credentials/emails).
  */
 export function artistRoutes(db: Db): Router {
   const router = Router();
+
+  router.get("/", (req, res) => {
+    const q = parseInput(artistDirectoryQuerySchema, req.query);
+    const where: string[] = ["u.status = 'active'", "u.role IN ('artist', 'superadmin')"];
+    const params: string[] = [];
+
+    if (q.filter === "verified") {
+      where.push("(u.verified = 1 OR u.role = 'superadmin')");
+    } else if (q.filter === "commissions") {
+      where.push("u.commission_status = 'open'");
+    }
+    if (q.q) {
+      const pattern = `%${escapeLike(q.q.toLowerCase())}%`;
+      where.push(
+        "(LOWER(u.username) LIKE ? ESCAPE '\\' OR LOWER(u.display_name) LIKE ? ESCAPE '\\' OR LOWER(u.bio) LIKE ? ESCAPE '\\')"
+      );
+      params.push(pattern, pattern, pattern);
+    }
+
+    const rows = db
+      .prepare(
+        `SELECT
+           u.username,
+           u.display_name,
+           u.role,
+           u.verified,
+           u.commission_status,
+           u.bio,
+           u.social_url,
+           u.created_at,
+           (SELECT COUNT(*) FROM artworks a WHERE a.user_id = u.id AND a.status = 'approved') AS artwork_count,
+           (SELECT COUNT(*)
+              FROM artwork_likes l
+              JOIN artworks a ON a.id = l.artwork_id
+             WHERE a.user_id = u.id AND a.status = 'approved') AS total_likes
+         FROM users u
+         WHERE ${where.join(" AND ")}
+         ORDER BY
+           CASE WHEN u.role = 'superadmin' THEN 2 WHEN u.verified = 1 THEN 1 ELSE 0 END DESC,
+           artwork_count DESC,
+           total_likes DESC,
+           u.created_at ASC
+         LIMIT 100`
+      )
+      .all(...params) as unknown as ArtistDirectoryRow[];
+
+    res.json({
+      items: rows.map((r) => ({
+        username: r.username,
+        displayName: r.display_name,
+        role: r.role,
+        verified: Boolean(r.verified),
+        commissionStatus: r.commission_status,
+        bio: r.bio,
+        socialUrl: r.social_url,
+        joinedAt: r.created_at,
+        artworkCount: Number(r.artwork_count ?? 0),
+        totalLikes: Number(r.total_likes ?? 0),
+      })),
+    });
+  });
 
   router.get("/:username", (req, res) => {
     const rawUsername = String(req.params.username ?? "");
@@ -20,7 +94,12 @@ export function artistRoutes(db: Db): Router {
     }
 
     const user = db
-      .prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE AND status = 'active'")
+      .prepare(
+        `SELECT * FROM users
+          WHERE username = ? COLLATE NOCASE
+            AND status = 'active'
+            AND role IN ('artist', 'superadmin')`
+      )
       .get(rawUsername) as unknown as UserRow | undefined;
 
     if (!user) {
@@ -53,6 +132,10 @@ export function artistRoutes(db: Db): Router {
     res.json({
       artist: {
         username: user.username,
+        displayName: user.display_name,
+        role: user.role,
+        verified: Boolean(user.verified),
+        commissionStatus: user.commission_status,
         bio: user.bio,
         socialUrl: user.social_url,
         joinedAt: user.created_at,

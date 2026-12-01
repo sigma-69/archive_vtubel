@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import Lenis from "lenis";
 import { motion } from "motion/react";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { AnnouncementBanner } from "@/components/AnnouncementBanner";
 import { AuthMenu } from "@/components/AuthMenu";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { SealMonogram } from "@/components/icons/SealMonogram";
@@ -139,13 +140,18 @@ export function WelcomePage() {
     }
   }, []);
 
+  const isEn = locale === "en";
   const vtubelWorks = content.showcaseItems.filter((w) => w.category === "vtubel");
   const fanartWorks = content.showcaseItems.filter((w) => w.category === "fanart");
 
-  const navLinks = [
-    { id: "vtubel", label: t.nav.vtubelArt, href: "#curated-spaces", widthClass: "w-[84px]" },
-    { id: "fanart", label: t.nav.fanart, href: "#curated-spaces", widthClass: "w-[52px]" },
-    { id: "memories", label: t.nav.memories, href: "#memories-albums", widthClass: "w-[68px]" },
+  const routeLinks = [
+    { id: "artists", label: isEn ? "Artists" : "Họa sĩ", to: "/artists", widthClass: "w-[56px]" },
+    {
+      id: "community",
+      label: isEn ? "Community" : "Cộng đồng",
+      to: "/community",
+      widthClass: "w-[80px]",
+    },
   ];
 
   return (
@@ -168,52 +174,61 @@ export function WelcomePage() {
         </svg>
       </div>
 
-      <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--background)]/82 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-6 md:grid md:grid-cols-[1fr_auto_1fr] sm:px-10">
-          <Link to="/" className="group flex items-center gap-2.5 justify-self-start shrink-0">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[var(--secondary)] text-[var(--primary)] transition-transform duration-200 group-hover:scale-105">
-              <SealMonogram className="h-4 w-4" />
-            </span>
-            <span className="font-serif-editorial text-2xl tracking-tight text-[var(--foreground)]">
-              {siteConfig.brandName}
-            </span>
-          </Link>
-
-          <nav className="hidden items-center justify-center gap-3 justify-self-center text-xs font-medium text-[var(--muted-foreground)] md:flex">
-            {navLinks.map((item) => (
-              <a
-                key={item.id}
-                href={item.href}
-                className={`inline-flex ${item.widthClass} justify-center whitespace-nowrap transition-colors hover:text-[var(--foreground)]`}
-              >
-                <GooeyBlurText text={item.label} variant="ui" align="center" />
-              </a>
-            ))}
-            <Link
-              to="/gallery"
-              className="inline-flex w-[84px] items-center justify-center gap-1 whitespace-nowrap transition-colors hover:text-[var(--foreground)]"
-            >
-              <GooeyBlurText text={t.nav.archive} variant="ui" align="center" />
-              <ArrowUpRight className="h-3 w-3 shrink-0" />
+      <div className="sticky top-0 z-40">
+        <AnnouncementBanner />
+        <header className="border-b border-[var(--border)] bg-[var(--background)]/82 backdrop-blur-md">
+          <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-6 md:grid md:grid-cols-[1fr_auto_1fr] sm:px-10">
+            <Link to="/" className="group flex items-center gap-2.5 justify-self-start shrink-0">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[var(--secondary)] text-[var(--primary)] transition-transform duration-200 group-hover:scale-105">
+                <SealMonogram className="h-4 w-4" />
+              </span>
+              <span className="font-serif-editorial text-2xl tracking-tight text-[var(--foreground)]">
+                {siteConfig.brandName}
+              </span>
             </Link>
-          </nav>
 
-          <div className="flex items-center justify-end gap-2 justify-self-end">
-            <Button
-              asChild
-              size="sm"
-              variant="outline"
-              className="hidden w-[136px] justify-center lg:inline-flex"
-            >
-              <Link to="/gallery">
-                <GooeyBlurText text={t.nav.enterGallery} variant="ui" align="center" />
+            <nav className="hidden items-center justify-center gap-3 justify-self-center text-xs font-medium text-[var(--muted-foreground)] md:flex">
+              <Link
+                to="/gallery"
+                className="inline-flex w-[84px] items-center justify-center gap-1 whitespace-nowrap transition-colors hover:text-[var(--foreground)]"
+              >
+                <GooeyBlurText text={t.nav.archive} variant="ui" align="center" />
+                <ArrowUpRight className="h-3 w-3 shrink-0" />
               </Link>
-            </Button>
-            <AuthMenu />
-            <LanguageToggle />
+              {routeLinks.map((item) => (
+                <Link
+                  key={item.id}
+                  to={item.to}
+                  className={`inline-flex ${item.widthClass} justify-center whitespace-nowrap transition-colors hover:text-[var(--foreground)]`}
+                >
+                  <GooeyBlurText text={item.label} variant="ui" align="center" />
+                </Link>
+              ))}
+              <a
+                href="#memories-albums"
+                className="inline-flex w-[68px] justify-center whitespace-nowrap transition-colors hover:text-[var(--foreground)]"
+              >
+                <GooeyBlurText text={t.nav.memories} variant="ui" align="center" />
+              </a>
+            </nav>
+
+            <div className="flex items-center justify-end gap-2 justify-self-end">
+              <Button
+                asChild
+                size="sm"
+                variant="outline"
+                className="hidden w-[136px] justify-center lg:inline-flex"
+              >
+                <Link to="/gallery">
+                  <GooeyBlurText text={t.nav.enterGallery} variant="ui" align="center" />
+                </Link>
+              </Button>
+              <AuthMenu />
+              <LanguageToggle />
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
+      </div>
 
       <main className="relative z-10 flex-1">
         <section className="mx-auto max-w-6xl px-6 sm:px-10 pt-14 pb-20 sm:pt-20 sm:pb-28">

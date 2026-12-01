@@ -96,6 +96,60 @@ export const requireAuth: RequestHandler = (_req, res, next) => {
   next();
 };
 
+export const requireArtist: RequestHandler = (_req, res, next) => {
+  const auth = getAuth(res);
+  if (!auth) return sendError(res, 401, "unauthenticated", "Bạn cần đăng nhập.");
+  if (auth.user.role !== "artist" && auth.user.role !== "mod" && auth.user.role !== "superadmin") {
+    return sendError(
+      res,
+      403,
+      "artist_required",
+      "Chỉ Họa sĩ đã xác minh mới được đăng tranh vào Phòng Tranh."
+    );
+  }
+  next();
+};
+
+/** Grants access to any staff role (`mod`, `admin`, `superadmin`). */
+export const requireStaff: RequestHandler = (_req, res, next) => {
+  const auth = getAuth(res);
+  if (!auth) return sendError(res, 401, "unauthenticated", "Bạn cần đăng nhập.");
+  if (auth.user.role !== "mod" && auth.user.role !== "admin" && auth.user.role !== "superadmin") {
+    return sendError(res, 403, "forbidden", "Bạn không có quyền truy cập khu vực quản lý.");
+  }
+  next();
+};
+
+/** Grants content/community moderation rights (`mod` or `superadmin` only — `admin` manages settings). */
+export const requireModerator: RequestHandler = (_req, res, next) => {
+  const auth = getAuth(res);
+  if (!auth) return sendError(res, 401, "unauthenticated", "Bạn cần đăng nhập.");
+  if (auth.user.role !== "mod" && auth.user.role !== "superadmin") {
+    return sendError(
+      res,
+      403,
+      "forbidden",
+      "Chức năng kiểm duyệt nội dung thuộc quyền Kiểm duyệt viên (Mod) hoặc Quản trị tối cao."
+    );
+  }
+  next();
+};
+
+/** Grants system settings & staff management rights (`admin` or `superadmin` only). */
+export const requireSystemAdmin: RequestHandler = (_req, res, next) => {
+  const auth = getAuth(res);
+  if (!auth) return sendError(res, 401, "unauthenticated", "Bạn cần đăng nhập.");
+  if (auth.user.role !== "admin" && auth.user.role !== "superadmin") {
+    return sendError(
+      res,
+      403,
+      "forbidden",
+      "Chức năng cấu hình hệ thống thuộc quyền Quản trị hệ thống (Admin) hoặc Quản trị tối cao."
+    );
+  }
+  next();
+};
+
 export const requireSuperadmin: RequestHandler = (_req, res, next) => {
   const auth = getAuth(res);
   if (!auth) return sendError(res, 401, "unauthenticated", "Bạn cần đăng nhập.");

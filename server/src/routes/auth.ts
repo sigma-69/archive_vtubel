@@ -17,7 +17,14 @@ import {
   deleteUserSessions,
   setSessionCookie,
 } from "../sessions.js";
-import { audit, createUser, findUserByIdentifier, parseInput, publicUser } from "../services.js";
+import {
+  audit,
+  createUser,
+  findUserByIdentifier,
+  getSiteSettings,
+  parseInput,
+  publicUser,
+} from "../services.js";
 import {
   changePasswordSchema,
   isReservedUsername,
@@ -42,6 +49,14 @@ export function authRoutes(
   });
 
   router.post("/register", limiters.register, async (req, res) => {
+    if (!getSiteSettings(db).registrationOpen) {
+      return sendError(
+        res,
+        403,
+        "registration_closed",
+        "Hệ thống đang tạm đóng đăng ký tài khoản mới."
+      );
+    }
     const body = parseInput(registerSchema, req.body);
 
     if (isReservedUsername(body.username)) {
@@ -116,13 +131,23 @@ export function authRoutes(
   router.post("/profile", requireAuth, (req, res) => {
     const auth = getAuth(res)!;
     const body = parseInput(profileUpdateSchema, req.body);
-    db.prepare("UPDATE users SET bio = ?, social_url = ? WHERE id = ?").run(
-      body.bio,
-      body.socialUrl,
-      auth.user.id
-    );
+    const displayName = body.displayName !== undefined ? body.displayName : auth.user.display_name;
+    const commissionStatus =
+      body.commissionStatus !== undefined && auth.user.role !== "user"
+        ? body.commissionStatus
+        : auth.user.commission_status;
+
+    db.prepare(
+      "UPDATE users SET display_name = ?, bio = ?, social_url = ?, commission_status = ? WHERE id = ?"
+    ).run(displayName, body.bio, body.socialUrl, commissionStatus, auth.user.id);
     audit(db, auth.user.id, "user.profile_update", String(auth.user.id));
-    const updated = { ...auth.user, bio: body.bio, social_url: body.socialUrl };
+    const updated = {
+      ...auth.user,
+      display_name: displayName,
+      bio: body.bio,
+      social_url: body.socialUrl,
+      commission_status: commissionStatus,
+    };
     res.json({ user: publicUser(updated) });
   });
 

@@ -3,7 +3,71 @@ import type { z } from "zod";
 import type { Db } from "./db.js";
 import { ApiError } from "./errors.js";
 import { hashPassword } from "./password.js";
-import type { ArtworkListRow, ArtworkSort, Role, UserRow } from "./types.js";
+import type {
+  ArtworkListRow,
+  ArtworkSort,
+  CommunityPostListRow,
+  Role,
+  RoleRequestAdminRow,
+  RoleRequestRow,
+  SiteSettings,
+  UserRow,
+} from "./types.js";
+
+export function getSiteSettings(db: Db): SiteSettings {
+  const rows = db.prepare("SELECT key, value FROM site_settings").all() as unknown as Array<{
+    key: string;
+    value: string;
+  }>;
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  const rawMax = (map.get("max_pending_per_user") ?? "").trim();
+  const parsedMax = rawMax ? Number(rawMax) : null;
+  return {
+    registrationOpen: map.get("registration_open") !== "0",
+    uploadsEnabled: map.get("uploads_enabled") !== "0",
+    communityEnabled: map.get("community_enabled") !== "0",
+    requireApprovalForVerified: map.get("require_approval_for_verified") === "1",
+    maxPendingPerUser:
+      parsedMax !== null && Number.isInteger(parsedMax) && parsedMax >= 1 && parsedMax <= 50
+        ? parsedMax
+        : null,
+    announcementBanner: map.get("announcement_banner") ?? "",
+  };
+}
+
+export function saveSiteSettings(db: Db, next: SiteSettings, actorId: number): SiteSettings {
+  const now = Date.now();
+  const upsert = db.prepare(
+    `INSERT INTO site_settings (key, value, updated_at, updated_by)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`
+  );
+  const pairs: Array<[string, string]> = [
+    ["registration_open", next.registrationOpen ? "1" : "0"],
+    ["uploads_enabled", next.uploadsEnabled ? "1" : "0"],
+    ["community_enabled", next.communityEnabled ? "1" : "0"],
+    ["require_approval_for_verified", next.requireApprovalForVerified ? "1" : "0"],
+    ["max_pending_per_user", next.maxPendingPerUser === null ? "" : String(next.maxPendingPerUser)],
+    ["announcement_banner", next.announcementBanner],
+  ];
+  for (const [k, v] of pairs) {
+    upsert.run(k, v, now, actorId);
+  }
+  return getSiteSettings(db);
+}
+
+export function shouldAutoApprove(
+  db: Db,
+  user: Pick<UserRow, "role" | "verified">,
+  kind: "artwork" | "community"
+): boolean {
+  if (user.role === "superadmin") return true;
+  if (user.role === "mod") return true;
+  if (user.role === "admin" && kind === "community") return true;
+  if (!user.verified) return false;
+  const settings = getSiteSettings(db);
+  return !settings.requireApprovalForVerified;
+}
 
 export function publicUser(u: UserRow) {
   return {
@@ -11,6 +75,9 @@ export function publicUser(u: UserRow) {
     username: u.username,
     email: u.email,
     role: u.role,
+    verified: Boolean(u.verified),
+    displayName: u.display_name,
+    commissionStatus: u.commission_status,
     bio: u.bio,
     socialUrl: u.social_url,
     createdAt: u.created_at,
@@ -30,15 +97,24 @@ export function parseInput<S extends z.ZodType>(schema: S, data: unknown): z.out
 
 export async function createUser(
   db: Db,
-  input: { username: string; email: string; password: string; role?: Role }
+  input: {
+    username: string;
+    email: string;
+    password: string;
+    role?: Role;
+    verified?: boolean;
+  }
 ): Promise<UserRow> {
   const hash = await hashPassword(input.password);
+  const role: Role = input.role ?? "user";
+  const verified = input.verified ? 1 : 0;
   try {
     const result = db
       .prepare(
-        "INSERT INTO users (username, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)"
+        `INSERT INTO users (username, email, password_hash, role, verified, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
       )
-      .run(input.username, input.email.toLowerCase(), hash, input.role ?? "user", Date.now());
+      .run(input.username, input.email.toLowerCase(), hash, role, verified, Date.now());
     return db
       .prepare("SELECT * FROM users WHERE id = ?")
       .get(Number(result.lastInsertRowid)) as unknown as UserRow;
@@ -83,7 +159,7 @@ function parseTagsJson(raw: string): string[] {
   }
 }
 
-function escapeLike(value: string): string {
+export function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
 
@@ -102,6 +178,8 @@ export function toArtworkDto(row: ArtworkListRow, includePrivate = false, sort: 
     width: row.width,
     height: row.height,
     uploader: row.uploader,
+    uploaderRole: row.uploader_role,
+    uploaderVerified: Boolean(row.uploader_verified),
     createdAt: row.created_at,
     likeCount,
     liked: Boolean(row.viewer_liked),
@@ -116,6 +194,8 @@ const ARTWORK_SELECT = `
     a.rowid AS seq,
     a.*,
     u.username AS uploader,
+    u.role AS uploader_role,
+    u.verified AS uploader_verified,
     (SELECT COUNT(*) FROM artwork_likes l WHERE l.artwork_id = a.id) AS like_count,
     CASE
       WHEN ? IS NOT NULL AND EXISTS (
@@ -249,4 +329,165 @@ export function getGalleryMeta(db: Db) {
     tags: tagRows.map((r) => ({ tag: r.tag, count: Number(r.count) })),
     albums,
   };
+}
+
+export function toRoleRequestDto(row: RoleRequestRow) {
+  return {
+    id: row.id,
+    type: row.type,
+    displayName: row.display_name,
+    portfolioUrl: row.portfolio_url,
+    note: row.note,
+    status: row.status,
+    rejectReason: row.reject_reason,
+    createdAt: row.created_at,
+    reviewedAt: row.reviewed_at,
+  };
+}
+
+export function toRoleRequestAdminDto(row: RoleRequestAdminRow) {
+  return {
+    ...toRoleRequestDto(row),
+    userId: row.user_id,
+    username: row.username,
+    email: row.email,
+    userRole: row.user_role,
+    userVerified: Boolean(row.user_verified),
+    approvedArtworks: Number(row.approved_artworks ?? 0),
+    approvedPosts: Number(row.approved_posts ?? 0),
+  };
+}
+
+const COMMUNITY_SELECT = `
+  SELECT
+    p.rowid AS seq,
+    p.*,
+    u.username AS author_username,
+    u.display_name AS author_display_name,
+    u.role AS author_role,
+    u.verified AS author_verified,
+    (SELECT COUNT(*) FROM community_post_likes l WHERE l.post_id = p.id) AS like_count,
+    CASE
+      WHEN ? IS NOT NULL AND EXISTS (
+        SELECT 1 FROM community_post_likes l2 WHERE l2.post_id = p.id AND l2.user_id = ?
+      ) THEN 1 ELSE 0
+    END AS viewer_liked
+  FROM community_posts p
+  JOIN users u ON u.id = p.user_id
+`;
+
+export function toCommunityPostDto(
+  row: CommunityPostListRow,
+  includePrivate = false,
+  sort: ArtworkSort = "newest"
+) {
+  const likeCount = Number(row.like_count ?? 0);
+  const hasImage = Boolean(row.has_image && row.file_key);
+  return {
+    id: row.id,
+    cursor: sort === "popular" ? `${likeCount}:${row.seq}` : String(row.seq),
+    type: row.type,
+    title: row.title,
+    body: row.body,
+    cardTone: row.card_tone,
+    author: {
+      username: row.author_username,
+      displayName: row.author_display_name,
+      role: row.author_role,
+      verified: Boolean(row.author_verified),
+    },
+    hasImage,
+    imageWidth: hasImage ? row.image_width : 0,
+    imageHeight: hasImage ? row.image_height : 0,
+    imageUrl: hasImage ? `/media/community/${row.id}/full` : null,
+    thumbUrl: hasImage ? `/media/community/${row.id}/thumb` : null,
+    createdAt: row.created_at,
+    likeCount,
+    liked: Boolean(row.viewer_liked),
+    ...(includePrivate ? { status: row.status, rejectReason: row.reject_reason } : {}),
+  };
+}
+
+export function getCommunityPost(
+  db: Db,
+  id: string,
+  viewerUserId: number | null = null
+): CommunityPostListRow | undefined {
+  return db
+    .prepare(`${COMMUNITY_SELECT} WHERE p.id = ?`)
+    .get(viewerUserId, viewerUserId, id) as unknown as CommunityPostListRow | undefined;
+}
+
+export function listCommunityPosts(
+  db: Db,
+  filter: {
+    status?: string;
+    type?: string;
+    q?: string;
+    sort?: ArtworkSort;
+    cursor?: string;
+    userId?: number;
+    viewerUserId?: number | null;
+    limit: number;
+  }
+): { rows: CommunityPostListRow[]; nextCursor: string | null } {
+  const sort: ArtworkSort = filter.sort ?? "newest";
+  const viewerId = filter.viewerUserId ?? null;
+  const where: string[] = [];
+  const params: (string | number | null)[] = [viewerId, viewerId];
+
+  if (filter.status) {
+    where.push("p.status = ?");
+    params.push(filter.status);
+  }
+  if (filter.type) {
+    where.push("p.type = ?");
+    params.push(filter.type);
+  }
+  if (filter.q) {
+    const pattern = `%${escapeLike(filter.q.toLowerCase())}%`;
+    where.push(
+      `(LOWER(p.title) LIKE ? ESCAPE '\\' OR LOWER(p.body) LIKE ? ESCAPE '\\' OR LOWER(u.username) LIKE ? ESCAPE '\\' OR LOWER(u.display_name) LIKE ? ESCAPE '\\')`
+    );
+    params.push(pattern, pattern, pattern, pattern);
+  }
+  if (filter.userId !== undefined) {
+    where.push("p.user_id = ?");
+    params.push(filter.userId);
+  }
+
+  let orderBy = "ORDER BY p.rowid DESC";
+  if (sort === "popular") {
+    orderBy = "ORDER BY like_count DESC, p.rowid DESC";
+    if (filter.cursor) {
+      const parts = filter.cursor.split(":");
+      if (parts.length !== 2) {
+        throw new ApiError(400, "validation", "Con trỏ phân trang không hợp lệ.");
+      }
+      const cLikes = Number(parts[0]);
+      const cSeq = Number(parts[1]);
+      where.push(
+        "((SELECT COUNT(*) FROM community_post_likes lc WHERE lc.post_id = p.id) < ? OR ((SELECT COUNT(*) FROM community_post_likes lc2 WHERE lc2.post_id = p.id) = ? AND p.rowid < ?))"
+      );
+      params.push(cLikes, cLikes, cSeq);
+    }
+  } else if (filter.cursor) {
+    if (filter.cursor.includes(":")) {
+      throw new ApiError(400, "validation", "Con trỏ phân trang không hợp lệ.");
+    }
+    where.push("p.rowid < ?");
+    params.push(Number(filter.cursor));
+  }
+
+  const sql = `${COMMUNITY_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ${orderBy} LIMIT ?`;
+  const rows = db.prepare(sql).all(...params, filter.limit + 1) as unknown as CommunityPostListRow[];
+  const hasMore = rows.length > filter.limit;
+  const page = hasMore ? rows.slice(0, filter.limit) : rows;
+  const last = page[page.length - 1];
+  const nextCursor = hasMore && last
+    ? sort === "popular"
+      ? `${Number(last.like_count ?? 0)}:${last.seq}`
+      : String(last.seq)
+    : null;
+  return { rows: page, nextCursor };
 }

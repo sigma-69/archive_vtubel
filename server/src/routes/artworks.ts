@@ -6,15 +6,17 @@ import type { AppConfig } from "../config.js";
 import type { Db } from "../db.js";
 import { ApiError } from "../errors.js";
 import { processImage } from "../images.js";
-import { getAuth, requireAuth, sendError } from "../middleware.js";
+import { getAuth, requireArtist, requireAuth, sendError } from "../middleware.js";
 import {
   audit,
   getArtwork,
   getGalleryMeta,
+  getSiteSettings,
   listArtworks,
   newArtworkId,
   newFileKey,
   parseInput,
+  shouldAutoApprove,
   toArtworkDto,
 } from "../services.js";
 import { ARTWORK_ID, artworkFieldsSchema, listQuerySchema } from "../validators.js";
@@ -77,7 +79,11 @@ export function artworkRoutes(db: Db, config: AppConfig): Router {
     const row = getArtwork(db, id, auth?.user.id ?? null);
     if (!row) return sendError(res, 404, "not_found", "Không tìm thấy tác phẩm.");
 
-    const isPrivileged = !!auth && (auth.user.id === row.user_id || auth.user.role === "superadmin");
+    const isPrivileged =
+      !!auth &&
+      (auth.user.id === row.user_id ||
+        auth.user.role === "mod" ||
+        auth.user.role === "superadmin");
     if (row.status !== "approved" && !isPrivileged) {
       return sendError(res, 404, "not_found", "Không tìm thấy tác phẩm.");
     }
@@ -126,14 +132,24 @@ export function artworkRoutes(db: Db, config: AppConfig): Router {
 
   router.post(
     "/",
-    requireAuth,
+    requireArtist,
     (_req, res, next) => {
       const auth = getAuth(res)!;
-      if (auth.user.role !== "superadmin") {
+      const settings = getSiteSettings(db);
+      if (!settings.uploadsEnabled && auth.user.role !== "superadmin") {
+        return sendError(
+          res,
+          403,
+          "uploads_disabled",
+          "Quản trị hệ thống đang tạm đóng chức năng đăng tranh mới."
+        );
+      }
+      if (!shouldAutoApprove(db, auth.user, "artwork")) {
+        const pendingLimit = settings.maxPendingPerUser ?? config.limits.maxPendingPerUser;
         const pending = db
           .prepare("SELECT COUNT(*) AS c FROM artworks WHERE user_id = ? AND status = 'pending'")
           .get(auth.user.id) as unknown as { c: number };
-        if (pending.c >= config.limits.maxPendingPerUser) {
+        if (pending.c >= pendingLimit) {
           return sendError(
             res,
             429,
@@ -157,11 +173,13 @@ export function artworkRoutes(db: Db, config: AppConfig): Router {
       if (!req.file) throw new ApiError(400, "missing_file", "Hãy chọn một ảnh để đăng.");
 
       const fields = parseInput(artworkFieldsSchema, { ...req.body });
-      const isAdmin = auth.user.role === "superadmin";
-      if (!isAdmin && fields.category !== "fanart") {
-        throw new ApiError(403, "forbidden", "Chỉ quản trị viên được đăng vào mục này.");
+      const isSuper = auth.user.role === "superadmin";
+      if (!isSuper && fields.category !== "fanart") {
+        throw new ApiError(403, "forbidden", "Chỉ quản trị tối cao được đăng vào mục này.");
       }
 
+      const autoApprove = shouldAutoApprove(db, auth.user, "artwork");
+      const now = Date.now();
       const processed = await processImage(req.file.buffer);
       const id = newArtworkId();
       const fileKey = newFileKey();
@@ -187,14 +205,14 @@ export function artworkRoutes(db: Db, config: AppConfig): Router {
           JSON.stringify(fields.tags),
           fields.creditHandle,
           fields.creditUrl,
-          isAdmin ? "approved" : "pending",
+          autoApprove ? "approved" : "pending",
           processed.width,
           processed.height,
           processed.full.length,
           fileKey,
-          Date.now(),
-          isAdmin ? Date.now() : null,
-          isAdmin ? auth.user.id : null
+          now,
+          autoApprove ? now : null,
+          isSuper ? auth.user.id : null
         );
         if (fields.tags.length > 0) {
           const insertTag = db.prepare("INSERT OR IGNORE INTO artwork_tags (artwork_id, tag) VALUES (?, ?)");
@@ -207,7 +225,7 @@ export function artworkRoutes(db: Db, config: AppConfig): Router {
         throw err;
       }
 
-      audit(db, auth.user.id, "artwork.upload", id);
+      audit(db, auth.user.id, autoApprove && !isSuper ? "artwork.upload_verified" : "artwork.upload", id);
       const row = getArtwork(db, id, auth.user.id)!;
       res.status(201).json({ item: toArtworkDto(row, true) });
     }
@@ -219,12 +237,13 @@ export function artworkRoutes(db: Db, config: AppConfig): Router {
     if (!ARTWORK_ID.test(id)) return sendError(res, 404, "not_found", "Không tìm thấy tác phẩm.");
     const row = getArtwork(db, id, auth.user.id);
     const isOwner = row?.user_id === auth.user.id;
-    if (!row || (!isOwner && auth.user.role !== "superadmin")) {
+    const canModerate = auth.user.role === "mod" || auth.user.role === "superadmin";
+    if (!row || (!isOwner && !canModerate)) {
       return sendError(res, 404, "not_found", "Không tìm thấy tác phẩm.");
     }
     db.prepare("DELETE FROM artworks WHERE id = ?").run(id);
     removeArtworkFiles(config, row.file_key);
-    audit(db, auth.user.id, isOwner ? "artwork.delete" : "artwork.delete_by_admin", id);
+    audit(db, auth.user.id, isOwner ? "artwork.delete" : "artwork.delete_by_staff", id);
     res.json({ ok: true });
   });
 

@@ -25,6 +25,8 @@ export function toShowcase(a: ApiArtwork, locale: Locale = "vi"): ShowcaseArtwor
     creator: a.uploader,
     creatorHandle: a.creditHandle || `@${a.uploader}`,
     uploader: a.uploader,
+    uploaderRole: a.uploaderRole,
+    uploaderVerified: a.uploaderVerified,
     note: a.description,
     aspectRatio: ratio > 1.15 ? "landscape" : ratio < 0.87 ? "portrait" : "square",
     palette: ["#DCEAF5", "#8BB8DC", "#EAE0BE"],

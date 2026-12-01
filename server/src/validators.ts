@@ -77,8 +77,10 @@ const httpUrl = z
 
 export const profileUpdateSchema = z
   .object({
+    displayName: z.string().trim().max(40, "Tên hiển thị tối đa 40 ký tự.").regex(NO_CONTROL).optional(),
     bio: z.string().trim().max(240, "Giới thiệu tối đa 240 ký tự.").regex(NO_CONTROL_MULTILINE).default(""),
     socialUrl: httpUrl.default(""),
+    commissionStatus: z.enum(["open", "closed"]).optional(),
   })
   .strict();
 
@@ -128,6 +130,72 @@ export const reviewSchema = z
   .strict();
 
 export const userStatusSchema = z.object({ status: z.enum(["active", "banned"]) }).strict();
+
+export const userRoleUpdateSchema = z
+  .object({
+    role: z.enum(["user", "artist", "mod", "admin"]),
+    verified: z.boolean().default(false),
+  })
+  .strict();
+
+export const roleRequestCreateSchema = z
+  .object({
+    type: z.enum(["artist_upgrade", "verified_badge"]),
+    displayName: z.string().trim().max(40).regex(NO_CONTROL).default(""),
+    portfolioUrl: httpUrl.default(""),
+    note: z.string().trim().max(320).regex(NO_CONTROL_MULTILINE).default(""),
+  })
+  .strict();
+
+export const siteSettingsUpdateSchema = z
+  .object({
+    registrationOpen: z.boolean(),
+    uploadsEnabled: z.boolean(),
+    communityEnabled: z.boolean(),
+    requireApprovalForVerified: z.boolean(),
+    maxPendingPerUser: z.number().int().min(1).max(50).nullable(),
+    announcementBanner: z.string().trim().max(200).regex(NO_CONTROL).default(""),
+  })
+  .strict();
+
+export const roleRequestListSchema = z.object({
+  status: z.enum(["pending", "approved", "rejected"]).optional(),
+});
+
+export const communityPostFieldsSchema = z
+  .object({
+    type: z.enum(["letter", "moment", "prompt"]).default("letter"),
+    title: z.string().trim().min(1, "Hãy nhập tiêu đề.").max(90).regex(NO_CONTROL),
+    body: z.string().trim().min(1, "Hãy nhập nội dung.").max(600).regex(NO_CONTROL_MULTILINE),
+    cardTone: z.enum(["glacier", "gold", "snow"]).default("glacier"),
+  })
+  .strict();
+
+export const communityListQuerySchema = z.object({
+  type: z.enum(["letter", "moment", "prompt"]).optional(),
+  q: z
+    .string()
+    .trim()
+    .max(80)
+    .regex(NO_CONTROL)
+    .transform((s) => (s.length ? s : undefined))
+    .optional(),
+  sort: z.enum(["newest", "popular"]).default("newest"),
+  status: z.enum(["pending", "approved", "rejected"]).optional(),
+  cursor: z.string().regex(/^(\d{1,15}|\d{1,10}:\d{1,15})$/).optional(),
+  limit: z.coerce.number().int().min(1).max(48).optional(),
+});
+
+export const artistDirectoryQuerySchema = z.object({
+  filter: z.enum(["all", "verified", "commissions"]).default("all"),
+  q: z
+    .string()
+    .trim()
+    .max(80)
+    .regex(NO_CONTROL)
+    .transform((s) => (s.length ? s : undefined))
+    .optional(),
+});
 
 export const listQuerySchema = z.object({
   category: z.enum(["vtubel", "fanart"]).optional(),

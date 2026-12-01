@@ -10,6 +10,7 @@ import {
   Settings,
 } from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
+import { RoleBadge } from "@/components/RoleBadge";
 import { SiteHeader } from "@/components/SiteHeader";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/input";
@@ -205,12 +206,27 @@ export function ArtistProfilePage() {
                   </div>
 
                   <div className="space-y-2">
-                    <div className="font-mono-code text-[10.5px] uppercase tracking-wider text-[var(--primary)]">
-                      {t.artist.eyebrow}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono-code text-[10.5px] uppercase tracking-wider text-[var(--primary)]">
+                        {t.artist.eyebrow}
+                      </span>
+                      <RoleBadge role={artist.role} verified={artist.verified} compact />
+                      {artist.commissionStatus === "open" && (
+                        <span className="inline-flex items-center rounded-full border border-[#a9d4b8] bg-[#eaf7ef] px-2 py-0.5 text-[10px] font-medium text-[#1e6a3c]">
+                          {locale === "en" ? "Commissions Open" : "Đang mở Commission"}
+                        </span>
+                      )}
                     </div>
-                    <h1 className="font-serif-editorial text-4xl font-semibold leading-none tracking-tight">
-                      @{artist.username}
-                    </h1>
+                    <div className="flex flex-wrap items-baseline gap-2.5">
+                      <h1 className="font-serif-editorial text-4xl font-semibold leading-none tracking-tight">
+                        {artist.displayName || `@${artist.username}`}
+                      </h1>
+                      {artist.displayName && (
+                        <span className="font-mono-code text-xs text-[var(--muted-foreground)]">
+                          @{artist.username}
+                        </span>
+                      )}
+                    </div>
                     <p className="max-w-xl whitespace-pre-line text-xs leading-relaxed text-[var(--muted-foreground)]">
                       {artist.bio || t.artist.defaultBio}
                     </p>

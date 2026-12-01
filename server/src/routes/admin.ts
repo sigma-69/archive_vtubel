@@ -2,16 +2,54 @@ import { Router } from "express";
 import type { AppConfig } from "../config.js";
 import type { Db } from "../db.js";
 import { ApiError } from "../errors.js";
-import { getAuth, requireSuperadmin, sendError } from "../middleware.js";
+import {
+  getAuth,
+  requireModerator,
+  requireStaff,
+  requireSystemAdmin,
+  sendError,
+} from "../middleware.js";
 import { deleteUserSessions } from "../sessions.js";
-import { audit, getArtwork, listArtworks, parseInput, toArtworkDto } from "../services.js";
-import type { UserRow } from "../types.js";
-import { ARTWORK_ID, listQuerySchema, reviewSchema, userStatusSchema } from "../validators.js";
+import {
+  audit,
+  getArtwork,
+  getCommunityPost,
+  getSiteSettings,
+  listArtworks,
+  listCommunityPosts,
+  parseInput,
+  saveSiteSettings,
+  toArtworkDto,
+  toCommunityPostDto,
+  toRoleRequestAdminDto,
+} from "../services.js";
+import {
+  ROLE_RANK,
+  type RoleRequestAdminRow,
+  type RoleRequestRow,
+  type UserRow,
+} from "../types.js";
+import {
+  ARTWORK_ID,
+  communityListQuerySchema,
+  listQuerySchema,
+  reviewSchema,
+  roleRequestListSchema,
+  siteSettingsUpdateSchema,
+  userRoleUpdateSchema,
+  userStatusSchema,
+} from "../validators.js";
 import { removeArtworkFiles } from "./artworks.js";
 
+/**
+ * Staff console API enforcing strict Separation of Duties:
+ *  - `mod`: content & community moderation, verification requests, and managing `user`/`artist`.
+ *  - `admin`: system settings (`site_settings`) and appointing/managing `mod` staff only.
+ *  - `superadmin`: full override across moderation, settings, and appointing `admin`.
+ */
 export function adminRoutes(db: Db, config: AppConfig): Router {
   const router = Router();
-  router.use(requireSuperadmin);
+  router.use(requireStaff);
 
   router.get("/stats", (_req, res) => {
     const count = (sql: string) => (db.prepare(sql).get() as unknown as { c: number }).c;
@@ -20,10 +58,41 @@ export function adminRoutes(db: Db, config: AppConfig): Router {
       approved: count("SELECT COUNT(*) AS c FROM artworks WHERE status = 'approved'"),
       rejected: count("SELECT COUNT(*) AS c FROM artworks WHERE status = 'rejected'"),
       users: count("SELECT COUNT(*) AS c FROM users WHERE role = 'user'"),
+      artists: count("SELECT COUNT(*) AS c FROM users WHERE role = 'artist'"),
+      verifiedUsers: count("SELECT COUNT(*) AS c FROM users WHERE role = 'user' AND verified = 1"),
+      verifiedArtists: count(
+        "SELECT COUNT(*) AS c FROM users WHERE role = 'artist' AND verified = 1"
+      ),
+      mods: count("SELECT COUNT(*) AS c FROM users WHERE role = 'mod'"),
+      admins: count("SELECT COUNT(*) AS c FROM users WHERE role = 'admin'"),
+      pendingRequests: count("SELECT COUNT(*) AS c FROM role_requests WHERE status = 'pending'"),
+      pendingCommunity: count("SELECT COUNT(*) AS c FROM community_posts WHERE status = 'pending'"),
     });
   });
 
-  router.get("/artworks", (req, res) => {
+  // ---- System Settings domain (`admin` + `superadmin` only) ----
+
+  router.get("/settings", requireSystemAdmin, (_req, res) => {
+    res.json({ settings: getSiteSettings(db) });
+  });
+
+  router.post("/settings", requireSystemAdmin, (req, res) => {
+    const auth = getAuth(res)!;
+    const body = parseInput(siteSettingsUpdateSchema, req.body);
+    const saved = saveSiteSettings(db, body, auth.user.id);
+    audit(
+      db,
+      auth.user.id,
+      "settings.update",
+      "site_settings",
+      `reg=${saved.registrationOpen ? 1 : 0},up=${saved.uploadsEnabled ? 1 : 0},comm=${saved.communityEnabled ? 1 : 0},reqVer=${saved.requireApprovalForVerified ? 1 : 0}`
+    );
+    res.json({ settings: saved });
+  });
+
+  // ---- Content & Community Moderation domain (`mod` + `superadmin` only) ----
+
+  router.get("/artworks", requireModerator, (req, res) => {
     const q = parseInput(listQuerySchema, req.query);
     const { rows, nextCursor } = listArtworks(db, {
       status: q.status,
@@ -34,7 +103,7 @@ export function adminRoutes(db: Db, config: AppConfig): Router {
     res.json({ items: rows.map((r) => toArtworkDto(r, true)), nextCursor });
   });
 
-  router.post("/artworks/:id/review", (req, res) => {
+  router.post("/artworks/:id/review", requireModerator, (req, res) => {
     const auth = getAuth(res)!;
     const id = String(req.params.id);
     if (!ARTWORK_ID.test(id)) return sendError(res, 404, "not_found", "Không tìm thấy tác phẩm.");
@@ -50,7 +119,7 @@ export function adminRoutes(db: Db, config: AppConfig): Router {
     res.json({ item: toArtworkDto(getArtwork(db, id)!, true) });
   });
 
-  router.delete("/artworks/:id", (req, res) => {
+  router.delete("/artworks/:id", requireModerator, (req, res) => {
     const auth = getAuth(res)!;
     const id = String(req.params.id);
     if (!ARTWORK_ID.test(id)) return sendError(res, 404, "not_found", "Không tìm thấy tác phẩm.");
@@ -58,15 +127,150 @@ export function adminRoutes(db: Db, config: AppConfig): Router {
     if (!row) return sendError(res, 404, "not_found", "Không tìm thấy tác phẩm.");
     db.prepare("DELETE FROM artworks WHERE id = ?").run(id);
     removeArtworkFiles(config, row.file_key);
-    audit(db, auth.user.id, "artwork.delete_by_admin", id);
+    audit(db, auth.user.id, "artwork.delete_by_staff", id);
     res.json({ ok: true });
   });
+
+  router.get("/community", requireModerator, (req, res) => {
+    const q = parseInput(communityListQuerySchema, req.query);
+    const { rows, nextCursor } = listCommunityPosts(db, {
+      status: q.status,
+      type: q.type,
+      cursor: q.cursor,
+      limit: q.limit ?? 24,
+    });
+    res.json({ items: rows.map((r) => toCommunityPostDto(r, true)), nextCursor });
+  });
+
+  router.post("/community/:id/review", requireModerator, (req, res) => {
+    const auth = getAuth(res)!;
+    const id = String(req.params.id);
+    if (!ARTWORK_ID.test(id)) return sendError(res, 404, "not_found", "Không tìm thấy bài viết.");
+    const body = parseInput(reviewSchema, req.body);
+    const row = getCommunityPost(db, id);
+    if (!row) return sendError(res, 404, "not_found", "Không tìm thấy bài viết.");
+
+    const status = body.decision === "approve" ? "approved" : "rejected";
+    db.prepare(
+      "UPDATE community_posts SET status = ?, reject_reason = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ?"
+    ).run(status, status === "rejected" ? body.reason : "", Date.now(), auth.user.id, id);
+    audit(db, auth.user.id, `community.${body.decision}`, id, body.reason);
+    res.json({ item: toCommunityPostDto(getCommunityPost(db, id)!, true) });
+  });
+
+  router.delete("/community/:id", requireModerator, (req, res) => {
+    const auth = getAuth(res)!;
+    const id = String(req.params.id);
+    if (!ARTWORK_ID.test(id)) return sendError(res, 404, "not_found", "Không tìm thấy bài viết.");
+    const row = getCommunityPost(db, id);
+    if (!row) return sendError(res, 404, "not_found", "Không tìm thấy bài viết.");
+    db.prepare("DELETE FROM community_posts WHERE id = ?").run(id);
+    if (row.file_key) removeArtworkFiles(config, row.file_key);
+    audit(db, auth.user.id, "community.delete_by_staff", id);
+    res.json({ ok: true });
+  });
+
+  router.get("/requests", requireModerator, (req, res) => {
+    const q = parseInput(roleRequestListSchema, req.query);
+    const where = q.status ? "WHERE r.status = ?" : "";
+    const params = q.status ? [q.status] : [];
+    const rows = db
+      .prepare(
+        `SELECT
+           r.*,
+           u.username,
+           u.email,
+           u.role AS user_role,
+           u.verified AS user_verified,
+           (SELECT COUNT(*) FROM artworks a WHERE a.user_id = u.id AND a.status = 'approved') AS approved_artworks,
+           (SELECT COUNT(*) FROM community_posts p WHERE p.user_id = u.id AND p.status = 'approved') AS approved_posts
+         FROM role_requests r
+         JOIN users u ON u.id = r.user_id
+         ${where}
+         ORDER BY r.created_at DESC, r.id DESC
+         LIMIT 200`
+      )
+      .all(...params) as unknown as RoleRequestAdminRow[];
+
+    res.json({ items: rows.map(toRoleRequestAdminDto) });
+  });
+
+  router.post("/requests/:id/review", requireModerator, (req, res) => {
+    const auth = getAuth(res)!;
+    const reqId = Number(req.params.id);
+    if (!Number.isInteger(reqId) || reqId <= 0) {
+      return sendError(res, 404, "not_found", "Không tìm thấy yêu cầu.");
+    }
+    const body = parseInput(reviewSchema, req.body);
+    const existing = db
+      .prepare("SELECT * FROM role_requests WHERE id = ?")
+      .get(reqId) as unknown as RoleRequestRow | undefined;
+    if (!existing) return sendError(res, 404, "not_found", "Không tìm thấy yêu cầu.");
+
+    const target = db
+      .prepare("SELECT * FROM users WHERE id = ?")
+      .get(existing.user_id) as unknown as UserRow | undefined;
+    if (!target) return sendError(res, 404, "not_found", "Không tìm thấy người dùng.");
+
+    // Moderators cannot alter staff accounts via request review.
+    if (ROLE_RANK[target.role] >= ROLE_RANK[auth.user.role]) {
+      throw new ApiError(403, "forbidden", "Không thể xử lý yêu cầu cho tài khoản cùng cấp hoặc cao hơn.");
+    }
+
+    const now = Date.now();
+    const status = body.decision === "approve" ? "approved" : "rejected";
+
+    db.prepare(
+      "UPDATE role_requests SET status = ?, reject_reason = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ?"
+    ).run(status, status === "rejected" ? body.reason : "", now, auth.user.id, reqId);
+
+    if (status === "approved") {
+      if (existing.type === "artist_upgrade") {
+        const nextDisplay = target.display_name || existing.display_name;
+        const nextSocial = target.social_url || existing.portfolio_url;
+        db.prepare(
+          "UPDATE users SET role = 'artist', display_name = ?, social_url = ? WHERE id = ?"
+        ).run(nextDisplay, nextSocial, target.id);
+        audit(db, auth.user.id, "request.approve_artist", String(target.id), existing.portfolio_url);
+      } else {
+        const nextDisplay = target.display_name || existing.display_name;
+        const nextSocial = target.social_url || existing.portfolio_url;
+        db.prepare(
+          "UPDATE users SET verified = 1, display_name = ?, social_url = ? WHERE id = ?"
+        ).run(nextDisplay, nextSocial, target.id);
+        audit(db, auth.user.id, "request.approve_verified", String(target.id), target.role);
+      }
+    } else {
+      audit(db, auth.user.id, `request.reject.${existing.type}`, String(target.id), body.reason);
+    }
+
+    const updated = db
+      .prepare(
+        `SELECT
+           r.*,
+           u.username,
+           u.email,
+           u.role AS user_role,
+           u.verified AS user_verified,
+           (SELECT COUNT(*) FROM artworks a WHERE a.user_id = u.id AND a.status = 'approved') AS approved_artworks,
+           (SELECT COUNT(*) FROM community_posts p WHERE p.user_id = u.id AND p.status = 'approved') AS approved_posts
+         FROM role_requests r
+         JOIN users u ON u.id = r.user_id
+         WHERE r.id = ?`
+      )
+      .get(reqId) as unknown as RoleRequestAdminRow;
+
+    res.json({ item: toRoleRequestAdminDto(updated) });
+  });
+
+  // ---- Users & Role Hierarchy Management ----
 
   router.get("/users", (_req, res) => {
     const rows = db
       .prepare(
-        `SELECT u.id, u.username, u.email, u.role, u.status, u.created_at,
-                (SELECT COUNT(*) FROM artworks a WHERE a.user_id = u.id) AS artwork_count
+        `SELECT u.id, u.username, u.display_name, u.email, u.role, u.verified, u.status, u.created_at,
+                (SELECT COUNT(*) FROM artworks a WHERE a.user_id = u.id) AS artwork_count,
+                (SELECT COUNT(*) FROM community_posts p WHERE p.user_id = u.id) AS post_count
            FROM users u ORDER BY u.id DESC LIMIT 500`
       )
       .all() as unknown as Array<Record<string, string | number>>;
@@ -74,13 +278,83 @@ export function adminRoutes(db: Db, config: AppConfig): Router {
       items: rows.map((r) => ({
         id: r.id,
         username: r.username,
+        displayName: r.display_name,
         email: r.email,
         role: r.role,
+        verified: Boolean(r.verified),
         status: r.status,
         createdAt: r.created_at,
-        artworkCount: r.artwork_count,
+        artworkCount: Number(r.artwork_count ?? 0),
+        postCount: Number(r.post_count ?? 0),
       })),
     });
+  });
+
+  router.post("/users/:id/role", (req, res) => {
+    const auth = getAuth(res)!;
+    const targetId = Number(req.params.id);
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      return sendError(res, 404, "not_found", "Không tìm thấy người dùng.");
+    }
+    const body = parseInput(userRoleUpdateSchema, req.body);
+    const target = db.prepare("SELECT * FROM users WHERE id = ?").get(targetId) as unknown as
+      | UserRow
+      | undefined;
+    if (!target) return sendError(res, 404, "not_found", "Không tìm thấy người dùng.");
+    if (target.role === "superadmin" || target.id === auth.user.id) {
+      throw new ApiError(403, "forbidden", "Không thể thay đổi vai trò của tài khoản này.");
+    }
+
+    const actorRole = auth.user.role;
+    if (ROLE_RANK[actorRole] <= ROLE_RANK[target.role]) {
+      throw new ApiError(403, "forbidden", "Không thể chỉnh sửa tài khoản cùng cấp hoặc cao hơn.");
+    }
+
+    if (actorRole === "mod") {
+      // Mods manage member/artist classification & blue checkmarks only.
+      if (body.role !== "user" && body.role !== "artist") {
+        throw new ApiError(403, "forbidden", "Kiểm duyệt viên không được cấp vai trò nhân sự (Mod/Admin).");
+      }
+      if (target.role !== "user" && target.role !== "artist") {
+        throw new ApiError(403, "forbidden", "Kiểm duyệt viên chỉ quản lý tài khoản User và Artist.");
+      }
+    } else if (actorRole === "admin") {
+      // System Admins manage staff (`mod`) appointments only; member/artist moderation belongs to Mods.
+      if (body.role === "admin") {
+        throw new ApiError(403, "forbidden", "Chỉ Quản trị tối cao mới có quyền bổ nhiệm Admin.");
+      }
+      const involvesMod = target.role === "mod" || body.role === "mod";
+      if (!involvesMod) {
+        throw new ApiError(
+          403,
+          "forbidden",
+          "Admin chỉ quản lý cấu hình hệ thống và bổ nhiệm/thu hồi Mod; cấp Artist/Tích xanh thuộc quyền Mod."
+        );
+      }
+    }
+
+    const verifiedFlag =
+      actorRole === "admin"
+        ? target.verified
+        : body.role === "user" || body.role === "artist"
+          ? body.verified
+            ? 1
+            : 0
+          : 0;
+
+    db.prepare("UPDATE users SET role = ?, verified = ? WHERE id = ?").run(
+      body.role,
+      verifiedFlag,
+      targetId
+    );
+    audit(
+      db,
+      auth.user.id,
+      "user.role_update",
+      String(targetId),
+      `role=${body.role},verified=${verifiedFlag}`
+    );
+    res.json({ ok: true, role: body.role, verified: Boolean(verifiedFlag) });
   });
 
   router.post("/users/:id/status", (req, res) => {
@@ -98,6 +372,21 @@ export function adminRoutes(db: Db, config: AppConfig): Router {
       throw new ApiError(403, "forbidden", "Không thể thay đổi trạng thái của quản trị viên.");
     }
 
+    const actorRole = auth.user.role;
+    if (ROLE_RANK[actorRole] <= ROLE_RANK[target.role]) {
+      throw new ApiError(403, "forbidden", "Không thể khóa tài khoản cùng cấp hoặc cao hơn.");
+    }
+    if (actorRole === "mod" && target.role !== "user" && target.role !== "artist") {
+      throw new ApiError(403, "forbidden", "Kiểm duyệt viên chỉ khóa/mở khóa tài khoản User và Artist.");
+    }
+    if (actorRole === "admin" && target.role !== "mod") {
+      throw new ApiError(
+        403,
+        "forbidden",
+        "Admin chỉ khóa/mở khóa tài khoản Mod; xử lý tài khoản cộng đồng thuộc quyền Mod."
+      );
+    }
+
     db.prepare("UPDATE users SET status = ? WHERE id = ?").run(body.status, targetId);
     if (body.status === "banned") deleteUserSessions(db, targetId);
     audit(db, auth.user.id, `user.${body.status === "banned" ? "ban" : "unban"}`, String(targetId));
@@ -105,9 +394,20 @@ export function adminRoutes(db: Db, config: AppConfig): Router {
   });
 
   router.get("/audit", (_req, res) => {
-    const rows = db
-      .prepare("SELECT id, ts, actor_id, action, target, detail FROM audit_log ORDER BY id DESC LIMIT 100")
-      .all();
+    const auth = getAuth(res)!;
+    const rows =
+      auth.user.role === "mod"
+        ? db
+            .prepare(
+              `SELECT id, ts, actor_id, action, target, detail
+                 FROM audit_log
+                WHERE action NOT LIKE 'settings.%'
+                ORDER BY id DESC LIMIT 100`
+            )
+            .all()
+        : db
+            .prepare("SELECT id, ts, actor_id, action, target, detail FROM audit_log ORDER BY id DESC LIMIT 100")
+            .all();
     res.json({ items: rows });
   });
 

@@ -18,7 +18,10 @@ import { adminRoutes } from "./routes/admin.js";
 import { artistRoutes } from "./routes/artists.js";
 import { artworkRoutes, myArtworkRoutes } from "./routes/artworks.js";
 import { authRoutes } from "./routes/auth.js";
+import { communityRoutes } from "./routes/community.js";
 import { mediaRoutes } from "./routes/media.js";
+import { requestRoutes } from "./routes/requests.js";
+import { getSiteSettings } from "./services.js";
 import { purgeExpiredSessions } from "./sessions.js";
 
 export function createApp(config: AppConfig) {
@@ -66,9 +69,20 @@ export function createApp(config: AppConfig) {
   app.get("/api/health", (_req, res) => {
     res.json({ status: "ok" });
   });
+  app.get("/api/settings/public", (_req, res) => {
+    const s = getSiteSettings(db);
+    res.json({
+      registrationOpen: s.registrationOpen,
+      uploadsEnabled: s.uploadsEnabled,
+      communityEnabled: s.communityEnabled,
+      announcementBanner: s.announcementBanner,
+    });
+  });
   app.use("/api/auth", authRoutes(db, config, limiters));
   app.use("/api/artworks", artworkRoutes(db, config));
   app.use("/api/artists", artistRoutes(db));
+  app.use("/api/community", communityRoutes(db, config));
+  app.use("/api/requests", requestRoutes(db));
   app.use("/api/me/artworks", myArtworkRoutes(db));
   app.use("/api/admin", adminRoutes(db, config));
   app.use("/media", mediaRoutes(db, config));

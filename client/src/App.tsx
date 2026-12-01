@@ -1,11 +1,13 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "@/auth/AuthContext";
-import { RequireAdmin, RequireAuth } from "@/auth/guards";
+import { RequireAuth, RequireStaff } from "@/auth/guards";
 import { I18nProvider } from "@/i18n/I18nContext";
 import { AccountPage } from "@/pages/AccountPage";
 import { AdminPage } from "@/pages/AdminPage";
 import { ArtistProfilePage } from "@/pages/ArtistProfilePage";
+import { ArtistsDirectoryPage } from "@/pages/ArtistsDirectoryPage";
 import { ArtworkDetailPage } from "@/pages/ArtworkDetailPage";
+import { CommunityPage } from "@/pages/CommunityPage";
 import { GalleryPage } from "@/pages/GalleryPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { MyArtworksPage } from "@/pages/MyArtworksPage";
@@ -21,6 +23,8 @@ export default function App() {
           <Routes>
             <Route path="/" element={<WelcomePage />} />
             <Route path="/gallery" element={<GalleryPage />} />
+            <Route path="/community" element={<CommunityPage />} />
+            <Route path="/artists" element={<ArtistsDirectoryPage />} />
             <Route path="/art/:id" element={<ArtworkDetailPage />} />
             <Route path="/artist/:username" element={<ArtistProfilePage />} />
             <Route path="/login" element={<LoginPage />} />
@@ -52,9 +56,9 @@ export default function App() {
             <Route
               path="/admin"
               element={
-                <RequireAdmin>
+                <RequireStaff>
                   <AdminPage />
-                </RequireAdmin>
+                </RequireStaff>
               }
             />
             <Route path="*" element={<Navigate to="/" replace />} />

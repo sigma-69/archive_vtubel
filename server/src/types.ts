@@ -1,9 +1,34 @@
-export type Role = "user" | "superadmin";
+export type Role = "user" | "artist" | "mod" | "admin" | "superadmin";
 export type UserStatus = "active" | "banned";
+export type CommissionStatus = "open" | "closed";
 export type ArtworkStatus = "pending" | "approved" | "rejected";
 export type ArtworkCategory = "vtubel" | "fanart";
 export type MemoryAlbumId = "" | "anniversary" | "offline" | "milestone";
 export type ArtworkSort = "newest" | "popular";
+
+export type RoleRequestType = "artist_upgrade" | "verified_badge";
+export type RoleRequestStatus = "pending" | "approved" | "rejected";
+
+export type CommunityPostType = "letter" | "moment" | "prompt";
+export type CommunityCardTone = "glacier" | "gold" | "snow";
+export type CommunityPostStatus = "pending" | "approved" | "rejected";
+
+export const ROLE_RANK: Record<Role, number> = {
+  user: 1,
+  artist: 2,
+  mod: 3,
+  admin: 4,
+  superadmin: 5,
+};
+
+export interface SiteSettings {
+  registrationOpen: boolean;
+  uploadsEnabled: boolean;
+  communityEnabled: boolean;
+  requireApprovalForVerified: boolean;
+  maxPendingPerUser: number | null;
+  announcementBanner: string;
+}
 
 export interface UserRow {
   id: number;
@@ -11,6 +36,9 @@ export interface UserRow {
   email: string;
   password_hash: string;
   role: Role;
+  verified: number;
+  display_name: string;
+  commission_status: CommissionStatus;
   status: UserStatus;
   bio: string;
   social_url: string;
@@ -52,6 +80,60 @@ export interface ArtworkRow {
 export type ArtworkListRow = ArtworkRow & {
   seq: number;
   uploader: string;
+  uploader_role: Role;
+  uploader_verified: number;
+  like_count: number;
+  viewer_liked: number;
+};
+
+export interface RoleRequestRow {
+  id: number;
+  user_id: number;
+  type: RoleRequestType;
+  display_name: string;
+  portfolio_url: string;
+  note: string;
+  status: RoleRequestStatus;
+  reject_reason: string;
+  created_at: number;
+  reviewed_at: number | null;
+  reviewed_by: number | null;
+}
+
+export type RoleRequestAdminRow = RoleRequestRow & {
+  username: string;
+  email: string;
+  user_role: Role;
+  user_verified: number;
+  approved_artworks: number;
+  approved_posts: number;
+};
+
+export interface CommunityPostRow {
+  id: string;
+  user_id: number;
+  type: CommunityPostType;
+  title: string;
+  body: string;
+  card_tone: CommunityCardTone;
+  status: CommunityPostStatus;
+  reject_reason: string;
+  has_image: number;
+  image_width: number;
+  image_height: number;
+  image_bytes: number;
+  file_key: string | null;
+  created_at: number;
+  reviewed_at: number | null;
+  reviewed_by: number | null;
+}
+
+export type CommunityPostListRow = CommunityPostRow & {
+  seq: number;
+  author_username: string;
+  author_display_name: string;
+  author_role: Role;
+  author_verified: number;
   like_count: number;
   viewer_liked: number;
 };

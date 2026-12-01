@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { CheckCircle2, ImagePlus, Upload, X } from "lucide-react";
+import { CheckCircle2, ImagePlus, Mail, Palette, Upload, X } from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
+import { RoleBadge } from "@/components/RoleBadge";
 import { SiteHeader } from "@/components/SiteHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,8 +17,9 @@ const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_BYTES = 12 * 1024 * 1024;
 
 export function UploadPage() {
-  const { isAdmin } = useAuth();
+  const { user, isSuperAdmin, canUploadArtwork, isVerified, isMod } = useAuth();
   const { locale, t } = useI18n();
+  const isEn = locale === "en";
   const content = useMemo(() => getSiteContent(locale), [locale]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -96,7 +98,7 @@ export function UploadPage() {
       const form = new FormData();
       form.append("image", file);
       form.append("title", title.trim());
-      form.append("category", isAdmin ? category : "fanart");
+      form.append("category", isSuperAdmin ? category : "fanart");
       if (album) form.append("album", album);
       if (tagsText.trim()) form.append("tags", tagsText.trim());
       form.append("creditHandle", creditHandle.trim());
@@ -125,6 +127,54 @@ export function UploadPage() {
     }
   }
 
+  const autoApproves = isSuperAdmin || isMod || (user?.role === "artist" && isVerified);
+
+  if (!canUploadArtwork) {
+    return (
+      <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
+        <SiteHeader />
+        <main className="mx-auto max-w-2xl px-6 py-16 sm:px-10">
+          <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--card)] p-8 text-center space-y-5 shadow-[0_18px_42px_-26px_rgba(20,52,84,0.2)]">
+            <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-[#e6f2fc] text-[var(--primary)]">
+              <Palette className="h-5 w-5" />
+            </div>
+            <div className="space-y-2">
+              {user && (
+                <div className="flex justify-center">
+                  <RoleBadge role={user.role} verified={user.verified} />
+                </div>
+              )}
+              <h1 className="font-serif-editorial text-3xl font-semibold">
+                {isEn ? "Gallery uploads are for Artists" : "Phòng Tranh dành riêng cho Họa sĩ"}
+              </h1>
+              <p className="mx-auto max-w-md text-xs leading-relaxed text-[var(--muted-foreground)]">
+                {isEn
+                  ? "To keep the official Artbook curated and authentic, only approved Artists may submit illustrations here. Members can share postcards, offline photos, and art prompts in the Community space — or apply to become an Artist!"
+                  : "Để giữ Phòng Tranh chính thức chất lượng và đúng tác giả, chỉ Họa sĩ đã xác minh mới được đăng tranh tại đây. Thành viên có thể đăng Lưu bút, ảnh Offline/Goods và Gợi ý vẽ tại Góc Cộng Đồng — hoặc gửi đơn đăng ký làm Họa sĩ!"}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              <Button asChild size="sm">
+                <Link to="/community">
+                  <Mail className="h-3.5 w-3.5" />
+                  {isEn ? "Post in Community" : "Đăng bài ở Góc Cộng Đồng"}
+                </Link>
+              </Button>
+              {user?.role === "user" && (
+                <Button asChild size="sm" variant="outline">
+                  <Link to="/account">
+                    <Palette className="h-3.5 w-3.5" />
+                    {isEn ? "Apply as Artist" : "Đăng ký làm Họa sĩ"}
+                  </Link>
+                </Button>
+              )}
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
       <SiteHeader />
@@ -149,7 +199,13 @@ export function UploadPage() {
             />
             <GooeyBlurText
               as="p"
-              text={isAdmin ? t.upload.adminNote : t.upload.userNote}
+              text={
+                autoApproves
+                  ? isEn
+                    ? "Verified / Staff account: your artwork will be approved and published immediately."
+                    : "Tài khoản Tích xanh ✓ / Quản lý: tranh của bạn sẽ được duyệt tự động và hiển thị ngay lập tức."
+                  : t.upload.userNote
+              }
               variant="body"
               animateOnMount
               delayOffsetMs={130}
@@ -273,7 +329,7 @@ export function UploadPage() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="art-category">{t.upload.categoryLabel}</Label>
-                {isAdmin ? (
+                {isSuperAdmin ? (
                   <Select
                     id="art-category"
                     value={category}
@@ -285,7 +341,13 @@ export function UploadPage() {
                 ) : (
                   <div className="flex h-10 items-center justify-between rounded-md border border-[var(--border)] bg-[var(--surface-paper)] px-3 text-xs">
                     <span>{t.upload.categoryFanart}</span>
-                    <Badge variant="outline">{t.upload.pendingBadge}</Badge>
+                    <Badge variant={autoApproves ? "secondary" : "outline"}>
+                      {autoApproves
+                        ? isEn
+                          ? "Auto-approved"
+                          : "Tự động duyệt"
+                        : t.upload.pendingBadge}
+                    </Badge>
                   </div>
                 )}
               </div>

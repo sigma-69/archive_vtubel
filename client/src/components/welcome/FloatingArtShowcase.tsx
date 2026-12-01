@@ -15,6 +15,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { TWEMOJI_SEAL_BODY_PATH } from "@/components/icons/SealMonogram";
+import { VerifiedTick } from "@/components/RoleBadge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GooeyBlurText } from "@/components/ui/GooeyBlurText";
@@ -190,9 +191,10 @@ export function TiltArtworkFrame({
               <Link
                 to={`/artist/${encodeURIComponent(artwork.uploader)}`}
                 onClick={(e) => e.stopPropagation()}
-                className="truncate font-medium text-[var(--primary)] hover:underline"
+                className="inline-flex min-w-0 items-center gap-1 font-medium text-[var(--primary)] hover:underline"
               >
-                {artwork.creatorHandle}
+                <span className="truncate">{artwork.creatorHandle}</span>
+                {artwork.uploaderVerified && <VerifiedTick className="h-3 w-3" />}
               </Link>
             ) : (
               <span className="truncate">{artwork.creatorHandle}</span>
@@ -545,7 +547,8 @@ export function ArtworkPreviewDialog({
                       onClick={onClose}
                       className="inline-flex items-center gap-1 truncate font-medium text-[var(--primary)] hover:underline"
                     >
-                      @{artwork.uploader}
+                      <span>@{artwork.uploader}</span>
+                      {artwork.uploaderVerified && <VerifiedTick className="h-3.5 w-3.5" />}
                       <ArrowUpRight className="h-3 w-3 shrink-0" />
                     </Link>
                   </div>

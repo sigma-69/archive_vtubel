@@ -37,8 +37,21 @@ before(async () => {
 
   alice = new Client(srv);
   bob = new Client(srv);
-  assert.equal((await alice.register("alice_w", "alice@example.com", STRONG)).status, 201);
-  assert.equal((await bob.register("bob_w", "bob@example.com", STRONG)).status, 201);
+  const regAlice = await alice.register("alice_w", "alice@example.com", STRONG);
+  const regBob = await bob.register("bob_w", "bob@example.com", STRONG);
+  assert.equal(regAlice.status, 201);
+  assert.equal(regBob.status, 201);
+  assert.equal(regAlice.body.user.role, "user");
+  assert.equal(
+    (await admin.post(`/api/admin/users/${regAlice.body.user.id}/role`, { role: "artist", verified: false }))
+      .status,
+    200
+  );
+  assert.equal(
+    (await admin.post(`/api/admin/users/${regBob.body.user.id}/role`, { role: "artist", verified: false }))
+      .status,
+    200
+  );
 
   const up = await alice.upload(await makePng(), { fields: { title: "Alice private pending" } });
   assert.equal(up.status, 201, up.text);
@@ -889,6 +902,7 @@ describe("I. Quotas & rate limiting (isolated servers with production-like limit
     try {
       const c = new Client(s);
       await c.register("quota_u", "quota@example.com", STRONG);
+      s.db.prepare("UPDATE users SET role = 'artist' WHERE username = 'quota_u'").run();
       assert.equal((await c.upload(await makePng())).status, 201);
       assert.equal((await c.upload(await makePng())).status, 201);
       assert.equal((await c.upload(await makePng())).status, 429);
@@ -902,6 +916,7 @@ describe("I. Quotas & rate limiting (isolated servers with production-like limit
     try {
       const c = new Client(s);
       await c.register("cap_u", "cap@example.com", STRONG);
+      s.db.prepare("UPDATE users SET role = 'artist' WHERE username = 'cap_u'").run();
       assert.equal((await c.upload(await makePng())).status, 201);
       assert.equal((await c.upload(await makePng())).status, 201);
       assert.equal((await c.upload(await makePng())).status, 429);
@@ -1001,6 +1016,7 @@ describe("J. Production hardening & misc", () => {
     for (let i = 0; i < 6; i++) {
       const c = new Client(srv);
       await c.register(`burst_u${i}`, `burst${i}@example.com`, STRONG);
+      srv.db.prepare("UPDATE users SET role = 'artist' WHERE username = ?").run(`burst_u${i}`);
       users.push(c);
     }
     const results = await Promise.all(users.map((c) => c.upload(png)));
@@ -1166,7 +1182,8 @@ describe("K. Discovery (Search, Tags, Albums), Likes & Public Artist Profiles", 
     assert.equal(prof.body.artist.socialUrl, "https://x.com/alice_seal");
     assert.equal(prof.body.artist.artworkCount, 1);
     assert.equal(prof.body.artist.email, undefined);
-    assert.equal(prof.body.artist.role, undefined);
+    assert.equal(prof.body.artist.role, "artist");
+    assert.equal(prof.body.artist.verified, false);
     assert.equal(prof.body.artist.status, undefined);
     assert.ok(!/alice@example\.com|password|hash/i.test(prof.text));
     assert.ok(prof.body.items.some((i: any) => i.id === approvedArt));
@@ -1176,14 +1193,442 @@ describe("K. Discovery (Search, Tags, Albums), Likes & Public Artist Profiles", 
     assert.equal((await guest.get("/api/artists/no_such_artist")).status, 404);
     assert.equal((await guest.get("/api/artists/bad$name")).status, 404);
 
-    // Banned user profile returns 404 publicly
+    // Banned artist profile returns 404 publicly
     const bannedUser = new Client(srv);
     await bannedUser.register("ban_artist", "ban_artist@example.com", STRONG);
     const uRow = srv.db.prepare("SELECT id FROM users WHERE username = 'ban_artist'").get() as any;
+    await admin.post(`/api/admin/users/${uRow.id}/role`, { role: "artist", verified: false });
     await admin.post(`/api/admin/users/${uRow.id}/status`, { status: "banned" });
     assert.equal((await guest.get("/api/artists/ban_artist")).status, 404);
 
     await alice.del(`/api/artworks/${pendingArt}`);
     await alice.del(`/api/artworks/${approvedArt}`);
+  });
+});
+
+// =============================================================================================
+describe("L. Role Separation (User vs Artist vs Verified Checkmark) & Request Workflow", () => {
+  it("regular users are blocked from artwork gallery uploads and omitted from public artist directory", async () => {
+    const fan = new Client(srv);
+    const reg = await fan.register("fan_only", "fan_only@example.com", STRONG);
+    assert.equal(reg.status, 201);
+    assert.equal(reg.body.user.role, "user");
+    assert.equal(reg.body.user.verified, false);
+
+    // Blocked from posting into the artist artwork gallery
+    const blocked = await fan.upload(await makePng(), { fields: { title: "Fan tries gallery" } });
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.body.error.code, "artist_required");
+
+    // Regular member cannot self-promote or touch staff routes
+    assert.equal(
+      (await fan.post(`/api/admin/users/${reg.body.user.id}/role`, { role: "artist", verified: true })).status,
+      403
+    );
+
+    // Regular member is excluded from /api/artists directory and /api/artists/:username
+    const guest = new Client(srv);
+    const dir = await guest.get("/api/artists");
+    assert.equal(dir.status, 200);
+    assert.ok(!dir.body.items.some((a: any) => a.username === "fan_only"));
+    assert.equal((await guest.get("/api/artists/fan_only")).status, 404);
+  });
+
+  it("regular user can also earn a verified checkmark (auto-approves community posts while still blocked from gallery)", async () => {
+    const vfan = new Client(srv);
+    const reg = await vfan.register("verified_fan", "vfan@example.com", STRONG);
+    assert.equal(reg.status, 201);
+
+    // Request verified checkmark as a regular user
+    const req = await vfan.post("/api/requests", {
+      type: "verified_badge",
+      note: "Active community organizer",
+    });
+    assert.equal(req.status, 201);
+    assert.equal(req.body.item.type, "verified_badge");
+
+    // Approve request -> user gains verified checkmark while keeping role='user'
+    assert.equal(
+      (await admin.post(`/api/admin/requests/${req.body.item.id}/review`, { decision: "approve" })).status,
+      200
+    );
+    const me = await vfan.get("/api/auth/me");
+    assert.equal(me.body.user.role, "user");
+    assert.equal(me.body.user.verified, true);
+
+    // Verified user community post auto-approves immediately, still blocked from /api/artworks
+    const post = await vfan.post("/api/community/posts", {
+      type: "letter",
+      title: "Verified Member Note",
+      body: "Auto-approved community postcard!",
+      cardTone: "glacier",
+    });
+    assert.equal(post.status, 201);
+    assert.equal(post.body.item.status, "approved");
+    assert.equal(post.body.item.author.role, "user");
+    assert.equal(post.body.item.author.verified, true);
+    assert.equal((await vfan.upload(await makePng(), { fields: { title: "Still blocked" } })).status, 403);
+
+    await vfan.del(`/api/community/posts/${post.body.item.id}`);
+  });
+
+  it("user -> artist upgrade request -> verified checkmark request -> auto-approve flow", async () => {
+    const creator = new Client(srv);
+    const reg = await creator.register("kuro_art", "kuro@example.com", STRONG);
+    assert.equal(reg.status, 201);
+
+    // Missing CSRF or missing portfolio URL rejected
+    assert.equal(
+      (
+        await creator.request("POST", "/api/requests", {
+          json: { type: "artist_upgrade", portfolioUrl: "https://x.com/kuro" },
+          csrf: false,
+        })
+      ).status,
+      403
+    );
+    assert.equal((await creator.post("/api/requests", { type: "artist_upgrade", portfolioUrl: "" })).status, 400);
+
+    // Submit valid artist upgrade request; duplicate pending request refused (409)
+    const req1 = await creator.post("/api/requests", {
+      type: "artist_upgrade",
+      displayName: "Kuro Draws",
+      portfolioUrl: "https://x.com/kuro_draws",
+      note: "Drawing seal fanart since 2025",
+    });
+    assert.equal(req1.status, 201);
+    assert.equal(req1.body.item.status, "pending");
+    const dup = await creator.post("/api/requests", {
+      type: "artist_upgrade",
+      portfolioUrl: "https://x.com/kuro_draws",
+    });
+    assert.equal(dup.status, 409);
+
+    // Admin reviews and approves upgrade -> becomes unverified artist
+    const pendingList = await admin.get("/api/admin/requests?status=pending");
+    assert.ok(pendingList.body.items.some((r: any) => r.id === req1.body.item.id));
+    const approveArtist = await admin.post(`/api/admin/requests/${req1.body.item.id}/review`, {
+      decision: "approve",
+    });
+    assert.equal(approveArtist.status, 200);
+    assert.equal(approveArtist.body.item.status, "approved");
+
+    const meArtist = await creator.get("/api/auth/me");
+    assert.equal(meArtist.body.user.role, "artist");
+    assert.equal(meArtist.body.user.verified, false);
+    assert.equal(meArtist.body.user.displayName, "Kuro Draws");
+
+    // Unverified artist can upload fanart, but it goes to pending
+    const artPending = await creator.upload(await makePng(), { fields: { title: "Unverified Fanart" } });
+    assert.equal(artPending.status, 201);
+    assert.equal(artPending.body.item.status, "pending");
+
+    // Now artist requests verified blue-check -> Approved -> auto-approve enabled
+    const reqVerify = await creator.post("/api/requests", {
+      type: "verified_badge",
+      note: "Active contributor",
+    });
+    assert.equal(reqVerify.status, 201);
+    const approveVerify = await admin.post(`/api/admin/requests/${reqVerify.body.item.id}/review`, {
+      decision: "approve",
+    });
+    assert.equal(approveVerify.status, 200);
+
+    const meVerified = await creator.get("/api/auth/me");
+    assert.equal(meVerified.body.user.role, "artist");
+    assert.equal(meVerified.body.user.verified, true);
+
+    // Verified artist uploads auto-approve immediately, but still cannot post into VTubel category
+    const artAuto = await creator.upload(await makePng(), { fields: { title: "Verified Auto Fanart" } });
+    assert.equal(artAuto.status, 201);
+    assert.equal(artAuto.body.item.status, "approved");
+    assert.equal(artAuto.body.item.uploaderVerified, true);
+    assert.equal(
+      (await creator.upload(await makePng(), { fields: { title: "Forbidden Cat", category: "vtubel" } })).status,
+      403
+    );
+
+    // Appears in verified filter of /api/artists directory
+    const verifiedDir = await new Client(srv).get("/api/artists?filter=verified");
+    assert.ok(verifiedDir.body.items.some((a: any) => a.username === "kuro_art" && a.verified === true));
+
+    // Direct demotion to user without verified flag blocks gallery uploads; cannot target superadmin
+    const adminRow = srv.db.prepare("SELECT id FROM users WHERE role = 'superadmin'").get() as any;
+    assert.equal(
+      (await admin.post(`/api/admin/users/${adminRow.id}/role`, { role: "user", verified: false })).status,
+      403
+    );
+    const demote = await admin.post(`/api/admin/users/${reg.body.user.id}/role`, {
+      role: "user",
+      verified: false,
+    });
+    assert.equal(demote.status, 200);
+    assert.equal(demote.body.verified, false);
+    assert.equal((await creator.upload(await makePng(), { fields: { title: "After demote" } })).status, 403);
+
+    await admin.del(`/api/artworks/${artPending.body.item.id}`);
+    await admin.del(`/api/artworks/${artAuto.body.item.id}`);
+  });
+});
+
+// =============================================================================================
+describe("M. Community Postcards (/api/community) — Member Space, Moderation & Hardening", () => {
+  it("regular users can post letters/moments/prompts; posts stay pending until moderator approves; verified artists auto-approve", async () => {
+    const member = new Client(srv);
+    await member.register("seal_fan_01", "sealfan01@example.com", STRONG);
+
+    const verifiedArtist = new Client(srv);
+    const regV = await verifiedArtist.register("ver_art_01", "verart01@example.com", STRONG);
+    await admin.post(`/api/admin/users/${regV.body.user.id}/role`, { role: "artist", verified: true });
+
+    // Guest cannot create or like community posts; CSRF enforced
+    assert.equal(
+      (await new Client(srv).post("/api/community/posts", { type: "letter", title: "Hi", body: "Hello" })).status,
+      401
+    );
+    assert.equal(
+      (
+        await member.request("POST", "/api/community/posts", {
+          json: { type: "letter", title: "No CSRF", body: "Blocked" },
+          csrf: false,
+        })
+      ).status,
+      403
+    );
+
+    // Regular member creates a postcard letter -> pending & invisible to public
+    const p1 = await member.post("/api/community/posts", {
+      type: "letter",
+      title: "Happy Anniversary!",
+      body: "Thank you for every cozy stream!",
+      cardTone: "gold",
+    });
+    assert.equal(p1.status, 201);
+    assert.equal(p1.body.item.status, "pending");
+    assert.equal(p1.body.item.author.role, "user");
+    const p1Id = p1.body.item.id;
+
+    const guest = new Client(srv);
+    assert.ok(!(await guest.get("/api/community/posts")).body.items.some((x: any) => x.id === p1Id));
+    assert.equal((await member.post(`/api/community/posts/${p1Id}/like`, {})).status, 404);
+
+    // Regular member uploads a moment with a real photo (EXIF stripped -> WebP) and invalid SVG rejected
+    const badForm = new FormData();
+    badForm.append("type", "moment");
+    badForm.append("title", "Bad SVG");
+    badForm.append("body", "Nope");
+    badForm.append(
+      "image",
+      new Blob([Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>")], {
+        type: "image/svg+xml",
+      }),
+      "x.svg"
+    );
+    assert.equal((await member.request("POST", "/api/community/posts", { form: badForm })).status, 400);
+
+    const exifJpeg = await sharp({ create: { width: 120, height: 90, channels: 3, background: "#8cb9dd" } })
+      .jpeg()
+      .withExif({ IFD0: { Copyright: "PRIVATE_FAN_EXIF" } })
+      .toBuffer();
+    const okForm = new FormData();
+    okForm.append("type", "moment");
+    okForm.append("title", "Offline Goods Haul");
+    okForm.append("body", "Got the acrylic standee today!");
+    okForm.append("cardTone", "glacier");
+    okForm.append("image", new Blob([new Uint8Array(exifJpeg)], { type: "image/jpeg" }), "goods.jpg");
+    const p2 = await member.request("POST", "/api/community/posts", { form: okForm });
+    assert.equal(p2.status, 201, p2.text);
+    const p2Id = p2.body.item.id;
+    assert.equal(p2.body.item.hasImage, true);
+    assert.equal(p2.body.item.status, "pending");
+
+    // Pending community photo is hidden from guests (404) and private/no-store for owner
+    assert.equal((await guest.get(`/media/community/${p2Id}/full`)).status, 404);
+    const ownerMedia = await member.get(`/media/community/${p2Id}/full`);
+    assert.equal(ownerMedia.status, 200);
+    assert.match(ownerMedia.headers.get("cache-control") ?? "", /private/);
+    assert.ok(!ownerMedia.text.includes("PRIVATE_FAN_EXIF"));
+
+    // Super Admin approves both posts -> visible publicly & likeable
+    assert.equal((await admin.post(`/api/admin/community/${p1Id}/review`, { decision: "approve" })).status, 200);
+    assert.equal((await admin.post(`/api/admin/community/${p2Id}/review`, { decision: "approve" })).status, 200);
+
+    const pubMedia = await guest.get(`/media/community/${p2Id}/full`);
+    assert.equal(pubMedia.status, 200);
+    assert.equal(pubMedia.headers.get("content-type"), "image/webp");
+    assert.match(pubMedia.headers.get("content-security-policy") ?? "", /sandbox/);
+
+    const liked = await member.post(`/api/community/posts/${p1Id}/like`, {});
+    assert.deepEqual(liked.body, { liked: true, likeCount: 1 });
+    const unliked = await member.del(`/api/community/posts/${p1Id}/like`);
+    assert.deepEqual(unliked.body, { liked: false, likeCount: 0 });
+
+    // Verified artist post auto-approves immediately
+    const pAuto = await verifiedArtist.post("/api/community/posts", {
+      type: "prompt",
+      title: "Winter Seal Scarf Idea",
+      body: "Suggest themes for next month's fanart collage!",
+      cardTone: "snow",
+    });
+    assert.equal(pAuto.status, 201);
+    assert.equal(pAuto.body.item.status, "approved");
+    assert.equal(pAuto.body.item.author.verified, true);
+
+    // Other member cannot delete someone else's post (404); owner can delete cleanly
+    assert.equal((await verifiedArtist.del(`/api/community/posts/${p2Id}`)).status, 404);
+    assert.equal((await member.del(`/api/community/posts/${p2Id}`)).status, 200);
+    assert.equal((await guest.get(`/media/community/${p2Id}/full`)).status, 404);
+
+    await admin.del(`/api/admin/community/${p1Id}`);
+    await admin.del(`/api/admin/community/${pAuto.body.item.id}`);
+  });
+});
+
+// =============================================================================================
+describe("N. Separation of Duties: Mod (Content) vs Admin (Settings) vs Super Admin", () => {
+  it("enforces strict boundaries between Mod, System Admin, and Super Admin + live site_settings", async () => {
+    const modClient = new Client(srv);
+    const sysAdmin = new Client(srv);
+    const targetMember = new Client(srv);
+
+    const regMod = await modClient.register("staff_mod", "mod@example.com", STRONG);
+    const regSys = await sysAdmin.register("sys_ops", "sysops@example.com", STRONG);
+    const regMem = await targetMember.register("plain_mem", "plain@example.com", STRONG);
+
+    // Super Admin appoints `sys_ops` as System Admin and `staff_mod` as Moderator
+    assert.equal(
+      (await admin.post(`/api/admin/users/${regSys.body.user.id}/role`, { role: "admin", verified: false })).status,
+      200
+    );
+    assert.equal(
+      (await sysAdmin.post(`/api/admin/users/${regMod.body.user.id}/role`, { role: "mod", verified: false })).status,
+      200,
+      "System Admin may appoint a Mod"
+    );
+
+    // Create a pending community post & pending artwork to test moderation boundaries
+    const pendingPost = (
+      await targetMember.post("/api/community/posts", {
+        type: "letter",
+        title: "Mod Queue Test",
+        body: "Waiting for mod review",
+      })
+    ).body.item.id;
+    const pendingArt = (
+      await alice.upload(await makePng(), { fields: { title: "Mod Queue Art" } })
+    ).body.item.id;
+
+    // 1. Mod CAN moderate artworks, community posts, requests, and user/artist badges + ban user/artist
+    assert.equal((await modClient.get("/api/admin/artworks?status=pending")).status, 200);
+    assert.equal(
+      (await modClient.post(`/api/admin/artworks/${pendingArt}/review`, { decision: "approve" })).status,
+      200
+    );
+    assert.equal(
+      (await modClient.post(`/api/admin/community/${pendingPost}/review`, { decision: "approve" })).status,
+      200
+    );
+    assert.equal(
+      (await modClient.post(`/api/admin/users/${regMem.body.user.id}/role`, { role: "user", verified: true })).status,
+      200
+    );
+
+    // 2. Mod CANNOT touch System Settings, CANNOT appoint mod/admin, CANNOT ban sysAdmin or superadmin
+    assert.equal((await modClient.get("/api/admin/settings")).status, 403);
+    assert.equal(
+      (
+        await modClient.post("/api/admin/settings", {
+          registrationOpen: false,
+          uploadsEnabled: true,
+          communityEnabled: true,
+          requireApprovalForVerified: false,
+          maxPendingPerUser: null,
+          announcementBanner: "hack",
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (await modClient.post(`/api/admin/users/${regMem.body.user.id}/role`, { role: "mod", verified: false })).status,
+      403
+    );
+    assert.equal(
+      (await modClient.post(`/api/admin/users/${regSys.body.user.id}/status`, { status: "banned" })).status,
+      403
+    );
+
+    // 3. System Admin CAN manage site_settings & ban/demote Mod, CANNOT moderate content or appoint Admin
+    assert.equal((await sysAdmin.get("/api/admin/artworks")).status, 403);
+    assert.equal(
+      (await sysAdmin.post(`/api/admin/artworks/${pendingArt}/review`, { decision: "reject", reason: "no" })).status,
+      403
+    );
+    assert.equal((await sysAdmin.get("/api/admin/community")).status, 403);
+    assert.equal((await sysAdmin.get("/api/admin/requests")).status, 403);
+    assert.equal(
+      (await sysAdmin.post(`/api/admin/users/${regMem.body.user.id}/role`, { role: "artist", verified: true })).status,
+      403,
+      "System Admin cannot manage member/artist badges"
+    );
+    assert.equal(
+      (await sysAdmin.post(`/api/admin/users/${regMem.body.user.id}/role`, { role: "admin", verified: false })).status,
+      403,
+      "Only Super Admin can appoint another Admin"
+    );
+    assert.equal(
+      (await sysAdmin.post(`/api/admin/users/${regMem.body.user.id}/status`, { status: "banned" })).status,
+      403,
+      "System Admin only manages Mod staff accounts"
+    );
+
+    // System Admin updates live site_settings -> actually enforced across public API
+    const saveSettings = await sysAdmin.post("/api/admin/settings", {
+      registrationOpen: false,
+      uploadsEnabled: false,
+      communityEnabled: false,
+      requireApprovalForVerified: true,
+      maxPendingPerUser: 5,
+      announcementBanner: "Maintenance window active",
+    });
+    assert.equal(saveSettings.status, 200);
+    const pubSettings = await new Client(srv).get("/api/settings/public");
+    assert.equal(pubSettings.status, 200);
+    assert.equal(pubSettings.body.registrationOpen, false);
+    assert.equal(pubSettings.body.announcementBanner, "Maintenance window active");
+
+    // Enforced live: new registration, artist upload, and member community post are blocked; Super Admin still overrides
+    assert.equal((await new Client(srv).register("late_user", "late@example.com", STRONG)).status, 403);
+    assert.equal((await alice.upload(await makePng(), { fields: { title: "Blocked Upload" } })).status, 403);
+    assert.equal(
+      (await targetMember.post("/api/community/posts", { type: "letter", title: "Blocked", body: "Closed" })).status,
+      403
+    );
+    const superOverride = await admin.upload(await makePng(), { fields: { title: "Super Override", category: "vtubel" } });
+    assert.equal(superOverride.status, 201);
+
+    // Restore settings cleanly
+    assert.equal(
+      (
+        await sysAdmin.post("/api/admin/settings", {
+          registrationOpen: true,
+          uploadsEnabled: true,
+          communityEnabled: true,
+          requireApprovalForVerified: false,
+          maxPendingPerUser: null,
+          announcementBanner: "",
+        })
+      ).status,
+      200
+    );
+
+    // System Admin can revoke Mod role back to user
+    assert.equal(
+      (await sysAdmin.post(`/api/admin/users/${regMod.body.user.id}/role`, { role: "user", verified: false })).status,
+      200
+    );
+
+    await admin.del(`/api/artworks/${pendingArt}`);
+    await admin.del(`/api/artworks/${superOverride.body.item.id}`);
+    await admin.del(`/api/admin/community/${pendingPost}`);
   });
 });

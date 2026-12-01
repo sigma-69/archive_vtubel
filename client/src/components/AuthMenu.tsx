@@ -1,6 +1,17 @@
 import { Link, useNavigate } from "react-router-dom";
-import { ImagePlus, LayoutGrid, LogOut, Palette, ShieldCheck, UserRound } from "lucide-react";
+import {
+  ImagePlus,
+  LayoutGrid,
+  LogOut,
+  Mail,
+  Palette,
+  Settings2,
+  Shield,
+  ShieldCheck,
+  UserRound,
+} from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
+import { RoleBadge, VerifiedTick } from "@/components/RoleBadge";
 import { Button } from "@/components/ui/button";
 import { GooeyBlurText } from "@/components/ui/GooeyBlurText";
 import {
@@ -14,8 +25,10 @@ import {
 import { useI18n } from "@/i18n/I18nContext";
 
 export function AuthMenu() {
-  const { status, user, isAdmin, logout } = useAuth();
-  const { t } = useI18n();
+  const { status, user, isSuperAdmin, isSystemAdmin, isStaff, isArtist, canUploadArtwork, logout } =
+    useAuth();
+  const { locale, t } = useI18n();
+  const isEn = locale === "en";
   const navigate = useNavigate();
 
   if (status === "loading") {
@@ -39,6 +52,17 @@ export function AuthMenu() {
     );
   }
 
+  const StaffIcon = isSuperAdmin ? ShieldCheck : isSystemAdmin ? Settings2 : Shield;
+  const staffLabel = isSuperAdmin
+    ? t.authMenu.admin
+    : isSystemAdmin
+      ? isEn
+        ? "System Settings"
+        : "Cài đặt hệ thống"
+      : isEn
+        ? "Moderation Queue"
+        : "Kiểm duyệt (Mod)";
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -48,48 +72,64 @@ export function AuthMenu() {
           aria-label={t.authMenu.accountMenu}
         >
           <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--primary)] text-[11px] font-semibold uppercase text-[var(--primary-foreground)]">
-            {user.username.slice(0, 1)}
+            {(user.displayName || user.username).slice(0, 1)}
           </span>
-          <span className="max-w-28 truncate">{user.username}</span>
+          <span className="max-w-28 truncate">{user.displayName || user.username}</span>
+          {user.verified && <VerifiedTick />}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent>
-        <DropdownMenuLabel>
-          <div className="truncate text-xs font-medium text-[var(--foreground)]">{user.username}</div>
-          <div className="truncate text-[11px] text-[var(--muted-foreground)]">
-            {isAdmin ? t.authMenu.superAdmin : user.email}
+        <DropdownMenuLabel className="space-y-1">
+          <div className="truncate text-xs font-medium text-[var(--foreground)]">
+            {user.displayName || user.username}
+          </div>
+          <div className="truncate text-[11px] text-[var(--muted-foreground)]">@{user.username}</div>
+          <div className="pt-0.5">
+            <RoleBadge role={user.role} verified={user.verified} compact />
           </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link to="/upload">
-            <ImagePlus className="h-3.5 w-3.5" />
-            {t.authMenu.upload}
+          <Link to="/community">
+            <Mail className="h-3.5 w-3.5" />
+            {isEn ? "Community Wall" : "Góc cộng đồng"}
           </Link>
         </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link to="/me">
-            <LayoutGrid className="h-3.5 w-3.5" />
-            {t.authMenu.myArtworks}
-          </Link>
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link to={`/artist/${encodeURIComponent(user.username)}`}>
-            <Palette className="h-3.5 w-3.5" />
-            {t.authMenu.artistProfile}
-          </Link>
-        </DropdownMenuItem>
+        {canUploadArtwork && (
+          <>
+            <DropdownMenuItem asChild>
+              <Link to="/upload">
+                <ImagePlus className="h-3.5 w-3.5" />
+                {t.authMenu.upload}
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link to="/me">
+                <LayoutGrid className="h-3.5 w-3.5" />
+                {t.authMenu.myArtworks}
+              </Link>
+            </DropdownMenuItem>
+          </>
+        )}
+        {isArtist && (
+          <DropdownMenuItem asChild>
+            <Link to={`/artist/${encodeURIComponent(user.username)}`}>
+              <Palette className="h-3.5 w-3.5" />
+              {t.authMenu.artistProfile}
+            </Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem asChild>
           <Link to="/account">
             <UserRound className="h-3.5 w-3.5" />
             {t.authMenu.account}
           </Link>
         </DropdownMenuItem>
-        {isAdmin && (
+        {isStaff && (
           <DropdownMenuItem asChild>
             <Link to="/admin">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              {t.authMenu.admin}
+              <StaffIcon className="h-3.5 w-3.5" />
+              {staffLabel}
             </Link>
           </DropdownMenuItem>
         )}
