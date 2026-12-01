@@ -101,8 +101,9 @@ npm run admin:reset
 
 > Runtime state under `server/data/` (SQLite database, uploaded media, initial admin credential file) is excluded from Git via `.gitignore`.
 
-## Acknowledgments
+## Credits & Acknowledgments
 
+- Website created & maintained by **TGOW**.
 - UI primitives & styling: [Radix UI](https://github.com/radix-ui/primitives) (MIT), [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) (MIT), [Lucide](https://github.com/lucide-icons/lucide) (ISC).
 - Interactive 3D & motion: [Three.js](https://github.com/mrdoob/three.js) (MIT), [Motion](https://github.com/motiondivision/motion) (MIT), [Lenis](https://github.com/darkroomengineering/lenis) (MIT).
 - Seal & heart iconography: [Microsoft Fluent UI Emoji](https://github.com/microsoft/fluentui-emoji) (MIT) and [Twemoji](https://github.com/jdecked/twemoji) (`1f9ad`, CC-BY 4.0 / MIT).

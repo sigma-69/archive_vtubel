@@ -109,6 +109,9 @@ export function LetterDrawerFooter({
               <GooeyBlurText as="div" text={content.footerTagline[0]} variant="body" />
               <GooeyBlurText as="div" text={content.footerTagline[1]} variant="body" />
             </div>
+            <div className="font-mono-code text-[11px] font-medium text-[var(--foreground)]/80">
+              <GooeyBlurText text={content.websiteCredit} variant="ui" />
+            </div>
             <div
               className="pt-0.5 text-xs tracking-widest"
               aria-label="Oshi mark"

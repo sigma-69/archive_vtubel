@@ -61,6 +61,7 @@ export interface PopupLetterContent {
 
 export interface LocalizedSiteContent {
   footerTagline: [string, string];
+  websiteCredit: string;
   hero: {
     eyebrow: string;
     headlineLine1: string;
@@ -92,6 +93,7 @@ const LOCALIZED_CONTENT: Record<Locale, LocalizedSiteContent> = {
       "Góc lưu trữ tranh vẽ của VTubel",
       "và cộng đồng họa sĩ fanart.",
     ],
+    websiteCredit: "Website bởi TGOW",
     hero: {
       eyebrow: "ẤN BẢN 01 — LƯU TRỮ PROJECT HẢI CẨU",
       headlineLine1: "Khung tranh dịu êm",
@@ -231,7 +233,6 @@ const LOCALIZED_CONTENT: Record<Locale, LocalizedSiteContent> = {
           { label: "Danh bạ Họa sĩ", to: "/artists" },
           { label: "Góc Cộng Đồng", to: "/community" },
           { label: "YouTube ↗", to: "#socials" },
-          { label: "X / Twitter ↗", to: "#socials" },
         ],
       },
     ],
@@ -242,6 +243,7 @@ const LOCALIZED_CONTENT: Record<Locale, LocalizedSiteContent> = {
       "Placeholder archive note",
       "for VTubel & fan works.",
     ],
+    websiteCredit: "Built by TGOW",
     hero: {
       eyebrow: "EDITION 01 — PROJECT HẢI CẨU ARCHIVE",
       headlineLine1: "Quiet frames across",
@@ -381,7 +383,6 @@ const LOCALIZED_CONTENT: Record<Locale, LocalizedSiteContent> = {
           { label: "Artist Directory", to: "/artists" },
           { label: "Community Wall", to: "/community" },
           { label: "YouTube ↗", to: "#socials" },
-          { label: "X / Twitter ↗", to: "#socials" },
         ],
       },
     ],
@@ -395,6 +396,7 @@ export function getSiteContent(locale: Locale): LocalizedSiteContent {
 export const siteConfig = {
   brandName: "Project Hải Cẩu",
   footerWordmark: "Ki Ki Vtubel",
+  creatorName: "TGOW",
   oshiMark: "🦭 💙 💛",
   copyright: "© 2026 PROJECT HẢI CẨU",
   ...LOCALIZED_CONTENT.vi,

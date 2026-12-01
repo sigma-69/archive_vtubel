@@ -33,7 +33,7 @@ export function RoleBadge({
         )}
       >
         <Crown className={iconSize} strokeWidth={1.9} />
-        <span>{isEn ? "VTubel · Owner" : "VTubel · Quản trị tối cao"}</span>
+        <span>{isEn ? "Super Admin" : "Quản trị tối cao"}</span>
       </span>
     );
   }
