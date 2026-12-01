@@ -46,7 +46,12 @@ export function MemoryFolderCard({
       <div className="space-y-1.5">
         <div className="flex items-center justify-between font-mono-code text-[11px] text-[var(--muted-foreground)]">
           <span>{album.code}</span>
-          <GooeyBlurText text={countText} variant="ui" />
+          <GooeyBlurText
+            text={countText}
+            variant="ui"
+            align="right"
+            className="w-[82px] text-right"
+          />
         </div>
 
         <div className="flex items-center justify-between gap-2">
@@ -55,7 +60,7 @@ export function MemoryFolderCard({
             text={album.title}
             variant="display"
             singleLine
-            className="font-serif-editorial min-h-[2rem] truncate text-2xl text-[var(--foreground)]"
+            className="font-serif-editorial min-h-[2rem] min-w-0 flex-1 truncate text-2xl text-[var(--foreground)]"
           />
           <ArrowUpRight className="h-4 w-4 text-[var(--muted-foreground)] transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--primary)] shrink-0" />
         </div>

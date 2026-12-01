@@ -25,12 +25,12 @@ export function AuthMenu() {
   if (!user) {
     return (
       <div className="flex items-center gap-1.5">
-        <Button asChild variant="ghost" size="sm" className="min-w-[82px] justify-center">
+        <Button asChild variant="ghost" size="sm" className="w-[96px] justify-center">
           <Link to="/login">
             <GooeyBlurText text={t.authMenu.login} variant="ui" align="center" />
           </Link>
         </Button>
-        <Button asChild size="sm" className="min-w-[78px] justify-center">
+        <Button asChild size="sm" className="w-[88px] justify-center">
           <Link to="/register">
             <GooeyBlurText text={t.authMenu.register} variant="ui" align="center" />
           </Link>

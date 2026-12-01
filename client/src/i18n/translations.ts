@@ -51,8 +51,8 @@ export const translations = {
 
     auth: {
       archiveBadge: "LƯU TRỮ VTUBEL & FANART",
-      heroHeadlineStart: "Cùng lưu giữ những khung tranh ",
-      heroHeadlineAccent: "thật đẹp.",
+      heroHeadlineStart: "Lưu giữ mọi khung tranh ",
+      heroHeadlineAccent: "thật đáng nhớ.",
       heroSubtitle:
         "Không gian lưu trữ tranh của VTubel và cộng đồng họa sĩ — nơi mọi khoảnh khắc và fanart đều được trân trọng.",
       perk1Title: "Gửi fanart dễ dàng",

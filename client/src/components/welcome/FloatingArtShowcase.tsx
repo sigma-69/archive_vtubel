@@ -178,7 +178,7 @@ export function TiltArtworkFrame({
       </div>
 
       <div className="flex items-center justify-between gap-2 px-0.5 pt-2.5">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <GooeyBlurText
             as="div"
             text={artwork.title}
@@ -233,8 +233,8 @@ export function TiltArtworkFrame({
             <span>{likeCount}</span>
           </button>
         ) : (
-          <span className="font-mono-code shrink-0 rounded bg-[var(--secondary)] px-1.5 py-0.5 text-[10px] text-[var(--primary)]">
-            {artwork.indexCode}
+          <span className="font-mono-code inline-flex w-[56px] shrink-0 justify-center rounded bg-[var(--secondary)] px-1.5 py-0.5 text-[10px] text-[var(--primary)]">
+            <GooeyBlurText text={artwork.indexCode} variant="ui" align="center" />
           </span>
         )}
       </div>

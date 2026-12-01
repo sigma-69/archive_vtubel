@@ -143,9 +143,9 @@ export function WelcomePage() {
   const fanartWorks = content.showcaseItems.filter((w) => w.category === "fanart");
 
   const navLinks = [
-    { id: "vtubel", label: t.nav.vtubelArt, href: "#curated-spaces" },
-    { id: "fanart", label: t.nav.fanart, href: "#curated-spaces" },
-    { id: "memories", label: t.nav.memories, href: "#memories-albums" },
+    { id: "vtubel", label: t.nav.vtubelArt, href: "#curated-spaces", widthClass: "w-[84px]" },
+    { id: "fanart", label: t.nav.fanart, href: "#curated-spaces", widthClass: "w-[52px]" },
+    { id: "memories", label: t.nav.memories, href: "#memories-albums", widthClass: "w-[68px]" },
   ];
 
   return (
@@ -179,22 +179,22 @@ export function WelcomePage() {
             </span>
           </Link>
 
-          <nav className="hidden items-center justify-center gap-6 justify-self-center text-xs font-medium text-[var(--muted-foreground)] md:flex">
+          <nav className="hidden items-center justify-center gap-3 justify-self-center text-xs font-medium text-[var(--muted-foreground)] md:flex">
             {navLinks.map((item) => (
               <a
                 key={item.id}
                 href={item.href}
-                className="whitespace-nowrap transition-colors hover:text-[var(--foreground)]"
+                className={`inline-flex ${item.widthClass} justify-center whitespace-nowrap transition-colors hover:text-[var(--foreground)]`}
               >
-                <GooeyBlurText text={item.label} variant="ui" />
+                <GooeyBlurText text={item.label} variant="ui" align="center" />
               </a>
             ))}
             <Link
               to="/gallery"
-              className="inline-flex items-center gap-1 whitespace-nowrap transition-colors hover:text-[var(--foreground)]"
+              className="inline-flex w-[84px] items-center justify-center gap-1 whitespace-nowrap transition-colors hover:text-[var(--foreground)]"
             >
-              <GooeyBlurText text={t.nav.archive} variant="ui" />
-              <ArrowUpRight className="h-3 w-3" />
+              <GooeyBlurText text={t.nav.archive} variant="ui" align="center" />
+              <ArrowUpRight className="h-3 w-3 shrink-0" />
             </Link>
           </nav>
 
@@ -203,7 +203,7 @@ export function WelcomePage() {
               asChild
               size="sm"
               variant="outline"
-              className="hidden min-w-[126px] justify-center lg:inline-flex"
+              className="hidden w-[136px] justify-center lg:inline-flex"
             >
               <Link to="/gallery">
                 <GooeyBlurText text={t.nav.enterGallery} variant="ui" align="center" />
@@ -229,10 +229,10 @@ export function WelcomePage() {
                   text={content.hero.eyebrow}
                   variant="ui"
                   animateOnMount
-                  className="font-mono-code text-[11px] tracking-wider uppercase text-[var(--primary)]"
+                  className="min-w-[266px] font-mono-code text-[11px] tracking-wider uppercase text-[var(--primary)]"
                 />
-                <span className="h-px w-8 bg-[var(--border-strong)]" />
-                <span className="text-xs" title="VTubel Oshi Mark">
+                <span className="h-px w-8 shrink-0 bg-[var(--border-strong)]" />
+                <span className="shrink-0 text-xs" title="VTubel Oshi Mark">
                   {siteConfig.oshiMark}
                 </span>
               </div>
@@ -265,13 +265,13 @@ export function WelcomePage() {
               />
 
               <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Button asChild size="lg" className="min-w-[164px] justify-center">
+                <Button asChild size="lg" className="w-[184px] justify-center">
                   <Link to="/gallery">
                     <GooeyBlurText text={content.hero.primaryButton} variant="ui" align="center" />
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                   </Link>
                 </Button>
-                <Button asChild variant="outline" size="lg" className="min-w-[144px] justify-center">
+                <Button asChild variant="outline" size="lg" className="w-[152px] justify-center">
                   <a href="#memories-albums">
                     <GooeyBlurText text={content.hero.secondaryButton} variant="ui" align="center" />
                   </a>
@@ -367,7 +367,7 @@ export function WelcomePage() {
           <div className="mx-auto max-w-6xl px-6 sm:px-10">
             <Tabs defaultValue="all" className="w-full">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 pb-8 border-b border-[var(--border)]">
-                <div className="space-y-2 max-w-xl">
+                <div className="w-full space-y-2 max-w-xl">
                   <GooeyBlurText
                     as="div"
                     text={content.sections.spacesEyebrow}
@@ -389,13 +389,13 @@ export function WelcomePage() {
                 </div>
 
                 <TabsList className="shrink-0">
-                  <TabsTrigger value="all" className="min-w-[68px]">
+                  <TabsTrigger value="all" className="w-[72px]">
                     <GooeyBlurText text={t.welcome.allSelected} variant="ui" align="center" />
                   </TabsTrigger>
-                  <TabsTrigger value="vtubel" className="min-w-[104px]">
+                  <TabsTrigger value="vtubel" className="w-[108px]">
                     <GooeyBlurText text={t.welcome.vtubelArt} variant="ui" align="center" />
                   </TabsTrigger>
-                  <TabsTrigger value="fanart" className="min-w-[68px]">
+                  <TabsTrigger value="fanart" className="w-[72px]">
                     <GooeyBlurText text={t.welcome.fanart} variant="ui" align="center" />
                   </TabsTrigger>
                 </TabsList>
@@ -443,15 +443,15 @@ export function WelcomePage() {
         <section id="memories-albums" className="border-t border-[var(--border)] py-20">
           <div className="mx-auto max-w-6xl px-6 sm:px-10 space-y-10">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div className="space-y-2 max-w-xl">
+              <div className="w-full space-y-2 max-w-xl">
                 <div className="flex items-center gap-2">
                   <GooeyBlurText
                     text={content.sections.memoriesEyebrow}
                     variant="ui"
-                    className="font-mono-code text-[11px] uppercase tracking-wider text-[var(--primary)]"
+                    className="min-w-[188px] font-mono-code text-[11px] uppercase tracking-wider text-[var(--primary)]"
                   />
-                  <Badge variant="gold">
-                    <GooeyBlurText text={t.welcome.curatedChapters} variant="ui" />
+                  <Badge variant="gold" className="w-[132px] justify-center">
+                    <GooeyBlurText text={t.welcome.curatedChapters} variant="ui" align="center" />
                   </Badge>
                 </div>
                 <GooeyBlurText
@@ -468,10 +468,10 @@ export function WelcomePage() {
                 />
               </div>
 
-              <Button asChild variant="ghost" size="sm" className="shrink-0">
+              <Button asChild variant="ghost" size="sm" className="w-[176px] shrink-0 justify-end">
                 <Link to="/gallery?album=anniversary">
-                  <GooeyBlurText text={t.welcome.openFullArchive} variant="ui" />
-                  <ArrowUpRight className="h-3.5 w-3.5" />
+                  <GooeyBlurText text={t.welcome.openFullArchive} variant="ui" align="right" />
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
                 </Link>
               </Button>
             </div>

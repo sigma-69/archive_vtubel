@@ -26,14 +26,14 @@ export function SiteHeader() {
           </span>
         </Link>
 
-        <nav className="hidden items-center justify-center gap-7 justify-self-center text-xs font-medium sm:flex">
+        <nav className="hidden items-center justify-center gap-4 justify-self-center text-xs font-medium sm:flex">
           {links.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
               className={({ isActive }) =>
                 cn(
-                  "min-w-[74px] text-center transition-colors hover:text-[var(--foreground)]",
+                  "inline-flex w-[96px] justify-center text-center whitespace-nowrap transition-colors hover:text-[var(--foreground)]",
                   isActive ? "text-[var(--foreground)]" : "text-[var(--muted-foreground)]"
                 )
               }

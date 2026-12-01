@@ -120,7 +120,7 @@ interface GooeyBlurTextProps {
   text: string;
   as?: SupportedTag;
   variant?: GooeyBlurVariant;
-  align?: "left" | "center";
+  align?: "left" | "center" | "right";
   /** Keep exiting overlay on a single line (defaults to true for `ui` variant). */
   singleLine?: boolean;
   /** Play the staggered word entrance on initial mount. */
@@ -293,7 +293,9 @@ export function GooeyBlurText({
             keepSingleLine
               ? align === "center"
                 ? "top-0 left-1/2 -translate-x-1/2 whitespace-nowrap"
-                : "top-0 left-0 whitespace-nowrap"
+                : align === "right"
+                  ? "top-0 right-0 whitespace-nowrap"
+                  : "top-0 left-0 whitespace-nowrap"
               : "inset-0"
           )}
           style={{ filter: `url(#${spec.filterId})` }}
@@ -311,7 +313,9 @@ export function GooeyBlurText({
               keepSingleLine
                 ? align === "center"
                   ? "top-0 left-1/2 -translate-x-1/2 whitespace-nowrap"
-                  : "top-0 left-0 whitespace-nowrap"
+                  : align === "right"
+                    ? "top-0 right-0 whitespace-nowrap"
+                    : "top-0 left-0 whitespace-nowrap"
                 : "inset-0"
             )}
           >

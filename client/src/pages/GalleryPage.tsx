@@ -280,9 +280,10 @@ export function GalleryPage() {
 
       <main className="mx-auto max-w-6xl px-6 py-8 sm:px-10 sm:py-10">
         <div className="mb-6 flex flex-col justify-between gap-4 border-b border-[var(--border)] pb-6 sm:flex-row sm:items-end">
-          <div className="space-y-1">
-            <div className="font-mono-code text-[11px] uppercase tracking-wider text-[var(--primary)]">
-              <GooeyBlurText text={t.gallery.eyebrow} variant="ui" animateOnMount /> · {siteConfig.oshiMark}
+          <div className="w-full max-w-xl space-y-1">
+            <div className="flex items-center gap-1.5 font-mono-code text-[11px] uppercase tracking-wider text-[var(--primary)]">
+              <GooeyBlurText text={t.gallery.eyebrow} variant="ui" animateOnMount className="min-w-[148px]" />
+              <span>· {siteConfig.oshiMark}</span>
             </div>
             <GooeyBlurText
               as="h1"
@@ -312,13 +313,13 @@ export function GalleryPage() {
               onValueChange={(val) => updateParam({ tab: val })}
             >
               <TabsList>
-                <TabsTrigger value="all" className="min-w-[64px]">
+                <TabsTrigger value="all" className="w-[72px]">
                   <GooeyBlurText text={t.gallery.tabAll} variant="ui" align="center" />
                 </TabsTrigger>
-                <TabsTrigger value="vtubel" className="min-w-[102px]">
+                <TabsTrigger value="vtubel" className="w-[108px]">
                   <GooeyBlurText text={t.gallery.tabVtubel} variant="ui" align="center" />
                 </TabsTrigger>
-                <TabsTrigger value="fanart" className="min-w-[68px]">
+                <TabsTrigger value="fanart" className="w-[72px]">
                   <GooeyBlurText text={t.gallery.tabFanart} variant="ui" align="center" />
                 </TabsTrigger>
               </TabsList>
@@ -337,9 +338,9 @@ export function GalleryPage() {
               />
             </label>
 
-            <Button asChild size="sm" className="min-w-[104px] justify-center">
+            <Button asChild size="sm" className="w-[116px] justify-center">
               <Link to={user ? "/upload" : "/login?next=%2Fupload"}>
-                <ImagePlus className="h-3.5 w-3.5" />
+                <ImagePlus className="h-3.5 w-3.5 shrink-0" />
                 <GooeyBlurText text={t.gallery.uploadBtn} variant="ui" align="center" />
               </Link>
             </Button>
@@ -380,21 +381,21 @@ export function GalleryPage() {
               <Button
                 type="button"
                 size="sm"
-                className="min-w-[96px] justify-center"
+                className="w-[104px] justify-center"
                 variant={activeSort === "newest" ? "default" : "outline"}
                 onClick={() => updateParam({ sort: "newest" })}
               >
-                <Clock className="h-3.5 w-3.5" />
+                <Clock className="h-3.5 w-3.5 shrink-0" />
                 <GooeyBlurText text={t.gallery.sortNewest} variant="ui" align="center" />
               </Button>
               <Button
                 type="button"
                 size="sm"
-                className="min-w-[126px] justify-center"
+                className="w-[136px] justify-center"
                 variant={activeSort === "popular" ? "default" : "outline"}
                 onClick={() => updateParam({ sort: "popular" })}
               >
-                <Heart className="h-3.5 w-3.5" />
+                <Heart className="h-3.5 w-3.5 shrink-0" />
                 <GooeyBlurText text={t.gallery.sortPopular} variant="ui" align="center" />
               </Button>
             </div>

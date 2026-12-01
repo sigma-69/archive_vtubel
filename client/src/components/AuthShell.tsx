@@ -82,8 +82,8 @@ export function AuthShell({
             </span>
           </Link>
 
-          <span className="rounded-full border border-white/80 bg-white/65 px-3 py-1 font-mono text-[10px] font-medium tracking-[0.14em] text-[var(--muted-foreground)] uppercase backdrop-blur-xs">
-            <GooeyBlurText text={t.auth.archiveBadge} variant="ui" />
+          <span className="inline-flex min-w-[196px] justify-center rounded-full border border-white/80 bg-white/65 px-3 py-1 font-mono text-[10px] font-medium tracking-[0.14em] text-[var(--muted-foreground)] uppercase backdrop-blur-xs">
+            <GooeyBlurText text={t.auth.archiveBadge} variant="ui" align="center" />
           </span>
         </div>
 
@@ -92,7 +92,7 @@ export function AuthShell({
 
           <div className="mt-2 w-full max-w-[540px] space-y-5 text-center">
             <div className="space-y-2">
-              <h2 className="font-serif-editorial min-h-[5.5rem] text-4xl leading-[1.08] tracking-tight xl:text-[42px]">
+              <h2 className="font-serif-editorial min-h-[5.75rem] text-4xl leading-[1.08] tracking-tight xl:text-[42px]">
                 <GooeyBlurText
                   as="div"
                   text={t.auth.heroHeadlineStart.trim()}
@@ -114,7 +114,7 @@ export function AuthShell({
                 variant="body"
                 animateOnMount
                 delayOffsetMs={160}
-                className="mx-auto min-h-[2.4rem] max-w-md text-xs leading-relaxed text-[var(--muted-foreground)]"
+                className="mx-auto min-h-[2.5rem] max-w-md text-xs leading-relaxed text-[var(--muted-foreground)]"
               />
             </div>
 
@@ -134,13 +134,13 @@ export function AuthShell({
                       text={perk.title}
                       variant="ui"
                       singleLine={false}
-                      className="text-[12px] font-semibold leading-snug text-[var(--foreground)]"
+                      className="min-h-[2.1rem] text-[12px] font-semibold leading-snug text-[var(--foreground)]"
                     />
                     <GooeyBlurText
                       as="p"
                       text={perk.desc}
                       variant="body"
-                      className="mt-1 text-[11px] leading-relaxed text-[var(--muted-foreground)]"
+                      className="mt-1 min-h-[4.4rem] text-[11px] leading-relaxed text-[var(--muted-foreground)]"
                     />
                   </div>
                 );
@@ -166,19 +166,19 @@ export function AuthShell({
         <div className="relative z-10 flex items-center justify-between gap-3">
           <Link
             to="/"
-            className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-white/80 px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)] shadow-2xs transition-colors hover:border-[var(--border-strong)] hover:text-[var(--foreground)]"
+            className="inline-flex w-[108px] items-center justify-center gap-1.5 rounded-full border border-[var(--border)] bg-white/80 px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)] shadow-2xs transition-colors hover:border-[var(--border-strong)] hover:text-[var(--foreground)]"
           >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <GooeyBlurText text={t.nav.home} variant="ui" />
+            <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
+            <GooeyBlurText text={t.nav.home} variant="ui" align="center" />
           </Link>
 
           <div className="flex items-center gap-3">
             <Link
               to="/gallery"
-              className="hidden items-center gap-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--primary)] sm:inline-flex"
+              className="hidden w-[144px] items-center justify-end gap-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--primary)] sm:inline-flex"
             >
-              <Images className="h-3.5 w-3.5" />
-              <GooeyBlurText text={t.nav.viewGallery} variant="ui" />
+              <Images className="h-3.5 w-3.5 shrink-0" />
+              <GooeyBlurText text={t.nav.viewGallery} variant="ui" align="right" />
             </Link>
             <LanguageToggle />
           </div>
@@ -242,7 +242,7 @@ export function AuthShell({
               text={title}
               variant="display"
               animateOnMount
-              className="font-serif-editorial text-4xl font-semibold leading-tight tracking-tight"
+              className="font-serif-editorial min-h-[2.85rem] text-4xl font-semibold leading-tight tracking-tight"
             />
             <GooeyBlurText
               as="p"
@@ -250,7 +250,7 @@ export function AuthShell({
               variant="body"
               animateOnMount
               delayOffsetMs={90}
-              className="mt-1.5 min-h-[2.6rem] text-sm leading-relaxed text-[var(--muted-foreground)]"
+              className="mt-1.5 min-h-[2.9rem] text-sm leading-relaxed text-[var(--muted-foreground)]"
             />
 
             <div className="mt-6">{children}</div>
