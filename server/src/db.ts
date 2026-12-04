@@ -289,7 +289,7 @@ const DEFAULT_SETTINGS: ReadonlyArray<[string, string]> = [
 ];
 
 export function openDb(dataDir: string): Db {
-  fs.mkdirSync(path.join(dataDir, "uploads"), { recursive: true });
+  fs.mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(path.join(dataDir, "app.db"));
   db.exec("PRAGMA journal_mode = WAL;");
   db.exec("PRAGMA foreign_keys = ON;");

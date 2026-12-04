@@ -36,7 +36,10 @@ export interface StorageConfig {
 }
 
 export interface AppConfig {
+  /** Directory dedicated to structured database data (users, sessions, metadata, audit logs). */
   dataDir: string;
+  /** Separate directory dedicated to local binary media blobs (never mixed with user DB). */
+  mediaDir: string;
   isProd: boolean;
   port: number;
   host: string;
@@ -204,8 +207,15 @@ export function loadConfig(overrides: ConfigOverrides = {}): AppConfig {
     softCapBytes: defaultSoftCap,
   };
 
+  const dataDir = overrides.dataDir ?? process.env.DATA_DIR ?? path.resolve(here, "../data");
+  const mediaDir =
+    overrides.mediaDir ??
+    process.env.MEDIA_DIR ??
+    (overrides.dataDir ? path.join(dataDir, "uploads") : path.resolve(here, "../media"));
+
   return {
-    dataDir: overrides.dataDir ?? process.env.DATA_DIR ?? path.resolve(here, "../data"),
+    dataDir,
+    mediaDir,
     isProd,
     port,
     host: overrides.host ?? process.env.HOST ?? "127.0.0.1",

@@ -41,8 +41,8 @@ class LocalStorageDriver implements StorageDriver {
   readonly name: StorageProvider = "local";
   private readonly dir: string;
 
-  constructor(dataDir: string) {
-    this.dir = path.resolve(dataDir, "uploads");
+  constructor(mediaDir: string) {
+    this.dir = path.resolve(mediaDir);
     fs.mkdirSync(this.dir, { recursive: true });
   }
 
@@ -217,7 +217,7 @@ export class MediaStorage {
     config: AppConfig,
     customDrivers?: Partial<Record<StorageProvider, StorageDriver>>
   ) {
-    this.drivers.set("local", customDrivers?.local ?? new LocalStorageDriver(config.dataDir));
+    this.drivers.set("local", customDrivers?.local ?? new LocalStorageDriver(config.mediaDir));
     if (customDrivers?.r2) {
       this.drivers.set("r2", customDrivers.r2);
     } else if (config.storage.r2) {

@@ -3,8 +3,9 @@ node_modules/
 dist/
 *.tsbuildinfo
 
-# Runtime database, uploads, and local credentials
+# Runtime database (user data), local media storage, and local credentials
 server/data/
+server/media/
 
 # Local showcase artwork assets (keep README template only)
 client/public/artworks/*
