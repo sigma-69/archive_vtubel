@@ -22,7 +22,11 @@ export interface ProcessImageOptions {
 }
 
 const INVALID = () =>
-  new ApiError(400, "invalid_image", "Ảnh không hợp lệ. Chỉ nhận JPG, PNG hoặc WebP đúng định dạng.");
+  new ApiError(
+    400,
+    "invalid_image",
+    "Định dạng ảnh không được hỗ trợ. Chỉ nhận ảnh tĩnh JPG, PNG hoặc WebP (không nhận SVG hoặc GIF động)."
+  );
 
 // Bound CPU/RAM: at most N images are decoded at once, the rest wait in a short queue.
 const MAX_CONCURRENT = 3;
@@ -36,7 +40,11 @@ async function acquire(): Promise<void> {
     return;
   }
   if (waiters.length >= MAX_QUEUE) {
-    throw new ApiError(503, "busy", "Hệ thống đang xử lý nhiều ảnh, hãy thử lại sau giây lát.");
+    throw new ApiError(
+      503,
+      "busy",
+      "Hệ thống đang xử lý quá nhiều ảnh cùng lúc (hàng đợi đã đầy). Vui lòng đợi khoảng 10–15 giây rồi bấm gửi lại."
+    );
   }
   await new Promise<void>((resolve) => waiters.push(resolve));
 }
@@ -73,9 +81,23 @@ async function decodeAndReencode(
     const meta = await sharp(input, options).metadata();
     if (!meta.format || !ALLOWED_FORMATS.has(meta.format)) throw INVALID();
     if (!meta.width || !meta.height) throw INVALID();
-    if (meta.width < 32 || meta.height < 32) throw INVALID();
-    if (meta.width * meta.height > MAX_INPUT_PIXELS) throw INVALID();
-    if ((meta.pages ?? 1) > 1) throw INVALID();
+    if (meta.width < 32 || meta.height < 32) {
+      throw new ApiError(400, "invalid_image", "Kích thước ảnh quá nhỏ (tối thiểu 32×32 pixel).");
+    }
+    if (meta.width * meta.height > MAX_INPUT_PIXELS) {
+      throw new ApiError(
+        400,
+        "invalid_image",
+        "Độ phân giải ảnh quá lớn (tối đa 40 megapixel). Hãy thu nhỏ kích thước ảnh rồi tải lại."
+      );
+    }
+    if ((meta.pages ?? 1) > 1) {
+      throw new ApiError(
+        400,
+        "invalid_image",
+        "Không hỗ trợ ảnh động nhiều khung hình. Vui lòng chọn ảnh tĩnh JPG, PNG hoặc WebP."
+      );
+    }
 
     const basePipeline = () => sharp(input, options).rotate().toColorspace("srgb");
 

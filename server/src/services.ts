@@ -42,10 +42,11 @@ export function assertStorageQuota(
   if (cap === null) return;
   const used = getProviderUsageBytes(db, provider);
   if (used + incomingBytes > cap) {
+    const capGb = (cap / (1024 * 1024 * 1024)).toFixed(1);
     throw new ApiError(
       507,
       "storage_quota_reached",
-      "Kho lưu trữ ảnh đã chạm ngưỡng bảo vệ gói miễn phí (9.5 GB). Hãy liên hệ quản trị hệ thống để mở rộng hoặc chuyển kho."
+      `Kho lưu trữ ảnh đã chạm ngưỡng bảo vệ ${capGb} GB nên tạm ngưng nhận ảnh mới. Vui lòng báo Quản trị viên để mở rộng hoặc chuyển kho lưu trữ.`
     );
   }
 }

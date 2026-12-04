@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Eye, EyeOff, Lock, Mail, User } from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
@@ -8,7 +8,7 @@ import { AuthShell } from "@/components/AuthShell";
 import { Button } from "@/components/ui/button";
 import { Alert, FieldError, Input, Label } from "@/components/ui/input";
 import { useI18n } from "@/i18n/I18nContext";
-import { ApiRequestError } from "@/lib/api";
+import { api, ApiRequestError, type PublicSiteSettings } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 function strengthScore(pw: string): number {
@@ -24,11 +24,13 @@ function strengthScore(pw: string): number {
 
 export function RegisterPage() {
   const { status, user, register } = useAuth();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const isEn = locale === "en";
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const next = safeNext(params.get("next"));
 
+  const [registrationOpen, setRegistrationOpen] = useState(true);
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -38,6 +40,15 @@ export function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [seal, setSeal] = useState<SealState>(DEFAULT_SEAL_STATE);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .get<PublicSiteSettings>("/api/settings/public", controller.signal)
+      .then((s) => setRegistrationOpen(s.registrationOpen))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
 
   const score = useMemo(() => strengthScore(password), [password]);
   const strengthLabel = password ? t.auth.strengthLabels[score] : "";
@@ -104,6 +115,13 @@ export function RegisterPage() {
       }
     >
       <form onSubmit={onSubmit} className="space-y-4.5" noValidate>
+        {!registrationOpen && (
+          <Alert>
+            {isEn
+              ? "New account registration is currently paused by the System Admin. Please check back later."
+              : "Hệ thống hiện đang tạm đóng đăng ký tài khoản mới. Vui lòng quay lại sau."}
+          </Alert>
+        )}
         {error && <Alert>{error}</Alert>}
 
         <div className="space-y-1.5">
@@ -230,7 +248,12 @@ export function RegisterPage() {
           <FieldError message={fields.password} />
         </div>
 
-        <Button type="submit" size="lg" className="w-full" disabled={busy || !username || !email || !password}>
+        <Button
+          type="submit"
+          size="lg"
+          className="w-full"
+          disabled={!registrationOpen || busy || !username || !email || !password}
+        >
           {busy ? t.auth.registerSubmitting : t.auth.registerSubmit}
         </Button>
       </form>

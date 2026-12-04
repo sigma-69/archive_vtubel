@@ -142,6 +142,9 @@ export interface PublicSiteSettings {
   uploadsEnabled: boolean;
   communityEnabled: boolean;
   announcementBanner: string;
+  maxUploadMb?: number;
+  uploadsPerHour?: number;
+  maxPendingPerUser?: number | null;
 }
 
 export interface SiteSettings extends PublicSiteSettings {
@@ -153,12 +156,20 @@ export class ApiRequestError extends Error {
   status: number;
   code: string;
   fields: Record<string, string>;
+  retryAfterSec?: number;
 
-  constructor(status: number, code: string, message: string, fields: Record<string, string> = {}) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    fields: Record<string, string> = {},
+    retryAfterSec?: number
+  ) {
     super(message);
     this.status = status;
     this.code = code;
     this.fields = fields;
+    this.retryAfterSec = retryAfterSec;
   }
 }
 
@@ -200,13 +211,22 @@ async function request<T>(method: string, url: string, opts: RequestOptions = {}
     /* empty or non-JSON body */
   }
   if (!res.ok) {
-    const err = (data as { error?: { code?: string; message?: string; fields?: Record<string, string> } } | null)
-      ?.error;
+    const err = (
+      data as {
+        error?: {
+          code?: string;
+          message?: string;
+          fields?: Record<string, string>;
+          retryAfterSec?: number;
+        };
+      } | null
+    )?.error;
     throw new ApiRequestError(
       res.status,
       err?.code ?? "error",
       err?.message ?? "Đã có lỗi xảy ra, vui lòng thử lại.",
-      err?.fields ?? {}
+      err?.fields ?? {},
+      err?.retryAfterSec
     );
   }
   return data as T;

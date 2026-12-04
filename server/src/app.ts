@@ -6,9 +6,9 @@ import type { AppConfig } from "./config.js";
 import { openDb } from "./db.js";
 import {
   authenticate,
+  createErrorHandler,
   createLimiters,
   csrfGuard,
-  errorHandler,
   extraHeaders,
   hostGuard,
   noStore,
@@ -83,6 +83,9 @@ export function createApp(config: AppConfig, opts: CreateAppOptions = {}) {
       uploadsEnabled: s.uploadsEnabled,
       communityEnabled: s.communityEnabled,
       announcementBanner: s.announcementBanner,
+      maxUploadMb: Math.round(config.limits.maxUploadBytes / (1024 * 1024)),
+      uploadsPerHour: config.limits.uploadsPerUserPerHour,
+      maxPendingPerUser: s.maxPendingPerUser ?? config.limits.maxPendingPerUser,
     });
   });
   app.use("/api/auth", authRoutes(db, config, limiters));
@@ -105,7 +108,7 @@ export function createApp(config: AppConfig, opts: CreateAppOptions = {}) {
     });
   }
 
-  app.use(errorHandler);
+  app.use(createErrorHandler(config));
 
   return {
     app,

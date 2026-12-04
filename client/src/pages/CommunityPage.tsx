@@ -30,12 +30,13 @@ import {
   type CommunityCardTone,
   type CommunityPage as CommunityPageRes,
   type CommunityPostType,
+  type PublicSiteSettings,
 } from "@/lib/api";
 import { formatDate } from "@/lib/artwork";
 import { cn } from "@/lib/utils";
 
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-const MAX_BYTES = 12 * 1024 * 1024;
+const DEFAULT_MAX_MB = 12;
 
 const TONE_STYLES: Record<CommunityCardTone, { card: string; strip: string; dot: string }> = {
   glacier: {
@@ -56,9 +57,23 @@ const TONE_STYLES: Record<CommunityCardTone, { card: string; strip: string; dot:
 };
 
 export function CommunityPage() {
-  const { user, isMod, isVerified, isStaff } = useAuth();
+  const { user, isSuperAdmin, isMod, isVerified, isStaff } = useAuth();
   const { locale } = useI18n();
   const isEn = locale === "en";
+  const [publicSettings, setPublicSettings] = useState<PublicSiteSettings | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .get<PublicSiteSettings>("/api/settings/public", controller.signal)
+      .then(setPublicSettings)
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
+
+  const maxUploadMb = publicSettings?.maxUploadMb ?? DEFAULT_MAX_MB;
+  const maxBytes = maxUploadMb * 1024 * 1024;
+  const communityPaused = Boolean(publicSettings && !publicSettings.communityEnabled && !isSuperAdmin);
 
   const [viewMode, setViewMode] = useState<"public" | "mine">("public");
   const [typeFilter, setTypeFilter] = useState<"all" | CommunityPostType>("all");
@@ -165,8 +180,12 @@ export function CommunityPage() {
       setFormError(isEn ? "Only JPG, PNG, or WebP images are allowed." : "Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.");
       return;
     }
-    if (candidate.size > MAX_BYTES) {
-      setFormError(isEn ? "Image exceeds 12MB limit." : "Ảnh vượt quá giới hạn 12MB.");
+    if (candidate.size > maxBytes) {
+      setFormError(
+        isEn
+          ? `Image exceeds ${maxUploadMb} MB limit. Please compress or resize it before uploading.`
+          : `Ảnh vượt quá dung lượng tối đa ${maxUploadMb} MB. Hãy nén nhẹ ảnh rồi thử lại.`
+      );
       return;
     }
     setFile(candidate);
@@ -543,7 +562,11 @@ export function CommunityPage() {
             </div>
 
             <div>
-              <Label>{isEn ? "Optional photo (JPG/PNG/WebP · max 12MB, EXIF stripped)" : "Ảnh đính kèm tùy chọn (JPG/PNG/WebP · tối đa 12MB, tự xóa EXIF)"}</Label>
+              <Label>
+                {isEn
+                  ? `Optional photo (JPG/PNG/WebP · max ${maxUploadMb} MB, EXIF stripped)`
+                  : `Ảnh đính kèm tùy chọn (JPG/PNG/WebP · tối đa ${maxUploadMb} MB, tự xóa EXIF)`}
+              </Label>
               <div className="mt-1.5 flex flex-wrap items-center gap-3">
                 <input
                   ref={fileRef}
@@ -580,19 +603,34 @@ export function CommunityPage() {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <Button type="button" variant="ghost" size="sm" onClick={() => setComposerOpen(false)}>
-                {isEn ? "Cancel" : "Hủy"}
-              </Button>
-              <Button type="submit" size="sm" disabled={submitting}>
-                {submitting
-                  ? isEn
-                    ? "Publishing…"
-                    : "Đang gửi…"
-                  : isEn
-                    ? "Publish Postcard"
-                    : "Gửi bài viết"}
-              </Button>
+            {communityPaused && (
+              <Alert>
+                {isEn
+                  ? "Community posting is temporarily paused by the System Admin. Please try again later."
+                  : "Quản trị hệ thống đang tạm đóng đăng bài cộng đồng mới. Vui lòng quay lại sau."}
+              </Alert>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="font-mono-code text-[10.5px] text-[var(--muted-foreground)]">
+                {isEn
+                  ? `Limit: ${publicSettings?.uploadsPerHour ?? 20} posts/hr · max ${publicSettings?.maxPendingPerUser ?? 30} pending`
+                  : `Giới hạn: tối đa ${publicSettings?.uploadsPerHour ?? 20} bài/giờ · tối đa ${publicSettings?.maxPendingPerUser ?? 30} bài chờ duyệt`}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="ghost" size="sm" onClick={() => setComposerOpen(false)}>
+                  {isEn ? "Cancel" : "Hủy"}
+                </Button>
+                <Button type="submit" size="sm" disabled={communityPaused || submitting}>
+                  {submitting
+                    ? isEn
+                      ? "Publishing…"
+                      : "Đang gửi…"
+                    : isEn
+                      ? "Publish Postcard"
+                      : "Gửi bài viết"}
+                </Button>
+              </div>
             </div>
           </form>
         )}

@@ -98,16 +98,29 @@ export function communityRoutes(db: Db, config: AppConfig, storage: MediaStorage
             res,
             429,
             "quota",
-            "Bạn đang có quá nhiều bài cộng đồng chờ duyệt, hãy đợi duyệt xong rồi đăng tiếp."
+            `Bạn đang có ${pending.c}/${pendingLimit} bài cộng đồng chờ duyệt (đã đạt giới hạn tối đa). Hãy đợi Kiểm duyệt viên duyệt bớt hoặc xóa bài cũ rồi đăng tiếp.`
           );
         }
       }
       const hourAgo = Date.now() - 60 * 60 * 1000;
       const recent = db
-        .prepare("SELECT COUNT(*) AS c FROM community_posts WHERE user_id = ? AND created_at > ?")
-        .get(auth.user.id, hourAgo) as unknown as { c: number };
+        .prepare(
+          "SELECT COUNT(*) AS c, MIN(created_at) AS oldest FROM community_posts WHERE user_id = ? AND created_at > ?"
+        )
+        .get(auth.user.id, hourAgo) as unknown as { c: number; oldest: number | null };
       if (recent.c >= config.limits.uploadsPerUserPerHour) {
-        return sendError(res, 429, "quota", "Bạn đã đăng quá nhiều bài trong 1 giờ, hãy thử lại sau.");
+        const retryAfterSec = recent.oldest
+          ? Math.max(60, Math.ceil((recent.oldest + 60 * 60 * 1000 - Date.now()) / 1000))
+          : 3600;
+        const waitMin = Math.max(1, Math.ceil(retryAfterSec / 60));
+        res.setHeader("Retry-After", String(retryAfterSec));
+        return sendError(
+          res,
+          429,
+          "quota",
+          `Bạn đã đạt giới hạn đăng tối đa ${config.limits.uploadsPerUserPerHour} bài cộng đồng trong 1 giờ. Vui lòng thử lại sau khoảng ${waitMin} phút.`,
+          { retryAfterSec }
+        );
       }
       next();
     },

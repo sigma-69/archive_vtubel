@@ -10,11 +10,11 @@ import { GooeyBlurText } from "@/components/ui/GooeyBlurText";
 import { Alert, FieldError, Input, Label, Select, Textarea } from "@/components/ui/input";
 import { getSiteContent, SUGGESTED_TAGS, type MemoryAlbumId } from "@/config/siteConfig";
 import { useI18n } from "@/i18n/I18nContext";
-import { api, ApiRequestError, type ApiArtwork } from "@/lib/api";
+import { api, ApiRequestError, type ApiArtwork, type PublicSiteSettings } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
-const MAX_BYTES = 12 * 1024 * 1024;
+const DEFAULT_MAX_MB = 12;
 
 export function UploadPage() {
   const { user, isSuperAdmin, canUploadArtwork, isVerified, isMod } = useAuth();
@@ -39,6 +39,20 @@ export function UploadPage() {
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [uploaded, setUploaded] = useState<ApiArtwork | null>(null);
+  const [publicSettings, setPublicSettings] = useState<PublicSiteSettings | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .get<PublicSiteSettings>("/api/settings/public", controller.signal)
+      .then(setPublicSettings)
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
+
+  const maxUploadMb = publicSettings?.maxUploadMb ?? DEFAULT_MAX_MB;
+  const maxBytes = maxUploadMb * 1024 * 1024;
+  const uploadsPaused = Boolean(publicSettings && !publicSettings.uploadsEnabled && !isSuperAdmin);
 
   useEffect(() => {
     if (!file) {
@@ -58,8 +72,12 @@ export function UploadPage() {
       setError(t.upload.errType);
       return;
     }
-    if (candidate.size > MAX_BYTES) {
-      setError(t.upload.errSize);
+    if (candidate.size > maxBytes) {
+      setError(
+        isEn
+          ? `Image exceeds the ${maxUploadMb} MB limit. Please compress or resize it before uploading.`
+          : `Ảnh vượt quá dung lượng tối đa ${maxUploadMb} MB. Hãy nén nhẹ ảnh hoặc giảm kích thước rồi tải lại.`
+      );
       return;
     }
     setFile(candidate);
@@ -241,7 +259,39 @@ export function UploadPage() {
           </Alert>
         )}
 
+        {uploadsPaused && (
+          <Alert className="mb-6">
+            {isEn
+              ? "Artwork uploads are temporarily paused by the System Admin. Please try again later."
+              : "Quản trị hệ thống đang tạm đóng chức năng đăng tranh mới. Vui lòng quay lại sau."}
+          </Alert>
+        )}
+
         {error && <Alert className="mb-6">{error}</Alert>}
+
+        {publicSettings && (
+          <div className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-[var(--border)] bg-[var(--surface-paper)]/75 px-3.5 py-2 font-mono-code text-[11px] text-[var(--muted-foreground)]">
+            <span>
+              {isEn ? `Max ${maxUploadMb} MB / image` : `Tối đa ${maxUploadMb} MB / ảnh`}
+            </span>
+            <span>·</span>
+            <span>
+              {isEn
+                ? `Up to ${publicSettings.uploadsPerHour ?? 20} uploads / hour`
+                : `Tối đa ${publicSettings.uploadsPerHour ?? 20} tranh / giờ`}
+            </span>
+            {!autoApproves && (
+              <>
+                <span>·</span>
+                <span>
+                  {isEn
+                    ? `Max ${publicSettings.maxPendingPerUser ?? 30} pending`
+                    : `Tối đa ${publicSettings.maxPendingPerUser ?? 30} tranh chờ duyệt`}
+                </span>
+              </>
+            )}
+          </div>
+        )}
 
         <form onSubmit={onSubmit} className="grid grid-cols-1 gap-8 lg:grid-cols-12" noValidate>
           <div className="lg:col-span-5 space-y-3">
@@ -461,7 +511,7 @@ export function UploadPage() {
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2">
-              <Button type="submit" size="lg" disabled={busy || !file || !title.trim()}>
+              <Button type="submit" size="lg" disabled={uploadsPaused || busy || !file || !title.trim()}>
                 <Upload className="h-4 w-4" />
                 {busy ? t.upload.submitting : t.upload.submit}
               </Button>

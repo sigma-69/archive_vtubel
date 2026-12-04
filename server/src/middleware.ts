@@ -11,8 +11,14 @@ export function getAuth(res: Response): AuthContext | null {
   return (res.locals.auth as AuthContext | null | undefined) ?? null;
 }
 
-export function sendError(res: Response, status: number, code: string, message: string) {
-  res.status(status).json({ error: { code, message } });
+export function sendError(
+  res: Response,
+  status: number,
+  code: string,
+  message: string,
+  extra?: Record<string, unknown>
+) {
+  res.status(status).json({ error: { code, message, ...(extra ?? {}) } });
 }
 
 /** Rejects requests whose Host header is not whitelisted (DNS-rebinding / host-header attacks). */
@@ -159,53 +165,104 @@ export const requireSuperadmin: RequestHandler = (_req, res, next) => {
   next();
 };
 
-function limiter(windowMs: number, limit: number, message: string) {
+function formatWaitVi(seconds: number): string {
+  const s = Math.max(1, Math.ceil(seconds));
+  if (s < 60) return `${s} giây`;
+  const mins = Math.ceil(s / 60);
+  if (mins < 60) return `${mins} phút`;
+  const hours = Math.ceil(mins / 60);
+  return `${hours} giờ`;
+}
+
+function limiter(
+  windowMs: number,
+  limit: number,
+  buildMessage: (waitText: string, limitCount: number, windowMinutes: number) => string
+) {
+  const windowMinutes = Math.max(1, Math.round(windowMs / 60_000));
   return rateLimit({
     windowMs,
     limit,
     standardHeaders: "draft-7",
     legacyHeaders: false,
-    handler: (_req, res) => sendError(res, 429, "rate_limited", message),
+    handler: (req, res) => {
+      const resetTime = (req as Request & { rateLimit?: { resetTime?: Date } }).rateLimit?.resetTime;
+      const retryAfterSec = resetTime
+        ? Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 1000))
+        : Math.max(1, Math.ceil(windowMs / 1000));
+      res.setHeader("Retry-After", String(retryAfterSec));
+      sendError(
+        res,
+        429,
+        "rate_limited",
+        buildMessage(formatWaitVi(retryAfterSec), limit, windowMinutes),
+        { retryAfterSec }
+      );
+    },
   });
 }
 
 export function createLimiters(config: AppConfig) {
   const l = config.limits;
   return {
-    api: limiter(l.apiWindowMs, l.apiPerIp, "Bạn thao tác quá nhanh, hãy thử lại sau ít phút."),
+    api: limiter(
+      l.apiWindowMs,
+      l.apiPerIp,
+      (wait, max, mins) =>
+        `Bạn thao tác quá nhanh (giới hạn ${max} lượt / ${mins} phút). Vui lòng đợi khoảng ${wait} rồi thử lại.`
+    ),
     login: limiter(
       l.loginWindowMs,
       l.loginPerIp,
-      "Quá nhiều lần đăng nhập, hãy thử lại sau ít phút."
+      (wait, max, mins) =>
+        `Quá nhiều lần đăng nhập hoặc đổi mật khẩu (tối đa ${max} lần / ${mins} phút). Vui lòng thử lại sau khoảng ${wait}.`
     ),
     register: limiter(
       l.registerWindowMs,
       l.registerPerIp,
-      "Quá nhiều lần đăng ký từ địa chỉ này, hãy thử lại sau."
+      (wait, max, mins) =>
+        `Địa chỉ mạng này đã đăng ký quá nhiều tài khoản (tối đa ${max} lần / ${mins} phút). Vui lòng thử lại sau khoảng ${wait}.`
     ),
   };
 }
 
-export const errorHandler: ErrorRequestHandler = (err, _req: Request, res: Response, next: NextFunction) => {
-  if (res.headersSent) return next(err);
+export function createErrorHandler(config?: AppConfig): ErrorRequestHandler {
+  const maxMb = Math.round((config?.limits.maxUploadBytes ?? 12 * 1024 * 1024) / (1024 * 1024));
+  return (err, _req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) return next(err);
 
-  if (err instanceof ApiError) {
-    res.status(err.status).json({
-      error: { code: err.code, message: err.message, ...(err.fields ? { fields: err.fields } : {}) },
-    });
-    return;
-  }
-  if (err instanceof multer.MulterError) {
-    if (err.code === "LIMIT_FILE_SIZE") {
-      return sendError(res, 413, "file_too_large", "Ảnh quá lớn (tối đa 12MB).");
+    if (err instanceof ApiError) {
+      res.status(err.status).json({
+        error: { code: err.code, message: err.message, ...(err.fields ? { fields: err.fields } : {}) },
+      });
+      return;
     }
-    return sendError(res, 400, "bad_upload", "Yêu cầu tải ảnh không hợp lệ.");
-  }
-  const status = typeof err?.status === "number" ? err.status : undefined;
-  if (status === 413) return sendError(res, 413, "payload_too_large", "Dữ liệu gửi lên quá lớn.");
-  if (status && status >= 400 && status < 500) {
-    return sendError(res, 400, "bad_request", "Yêu cầu không hợp lệ.");
-  }
-  console.error("[unhandled]", err instanceof Error ? err.message : "unknown error");
-  sendError(res, 500, "internal", "Đã có lỗi xảy ra, vui lòng thử lại sau.");
-};
+    if (err instanceof multer.MulterError) {
+      if (err.code === "LIMIT_FILE_SIZE") {
+        return sendError(
+          res,
+          413,
+          "file_too_large",
+          `Ảnh vượt quá dung lượng tối đa ${maxMb} MB. Hãy nén nhẹ ảnh hoặc giảm kích thước rồi tải lại.`
+        );
+      }
+      return sendError(
+        res,
+        400,
+        "bad_upload",
+        "Yêu cầu tải ảnh không hợp lệ (chỉ tải 1 tệp ảnh mỗi lần)."
+      );
+    }
+    const status = typeof err?.status === "number" ? err.status : undefined;
+    if (status === 413) {
+      return sendError(res, 413, "payload_too_large", "Dữ liệu gửi lên vượt quá giới hạn cho phép.");
+    }
+    if (status && status >= 400 && status < 500) {
+      return sendError(res, 400, "bad_request", "Yêu cầu không hợp lệ.");
+    }
+    console.error("[unhandled]", err instanceof Error ? err.message : "unknown error");
+    sendError(res, 500, "internal", "Đã có lỗi xảy ra, vui lòng thử lại sau.");
+  };
+}
+
+export const errorHandler: ErrorRequestHandler = createErrorHandler();
