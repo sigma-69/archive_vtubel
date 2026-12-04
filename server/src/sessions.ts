@@ -61,65 +61,79 @@ export function clearSessionCookie(res: Response, config: AppConfig) {
   });
 }
 
-export function createSession(db: Db, userId: number, config: AppConfig) {
+export async function createSession(db: Db, userId: number, config: AppConfig) {
   const token = newToken();
   const csrf = newToken();
   const now = Date.now();
-  db.prepare(
-    "INSERT INTO sessions (id, user_id, csrf_token, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
-  ).run(hashToken(token), userId, csrf, now, now, now + config.sessionTtlMs * ABSOLUTE_FACTOR);
+  await db.run(
+    "INSERT INTO sessions (id, user_id, csrf_token, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+    hashToken(token),
+    userId,
+    csrf,
+    now,
+    now,
+    now + config.sessionTtlMs * ABSOLUTE_FACTOR
+  );
   // Cap concurrent sessions per user: oldest ones are evicted first.
-  db.prepare(
+  await db.run(
     `DELETE FROM sessions WHERE user_id = ? AND id NOT IN (
-       SELECT id FROM sessions WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)`
-  ).run(userId, userId, MAX_SESSIONS_PER_USER);
+       SELECT id FROM sessions WHERE user_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)`,
+    userId,
+    userId,
+    MAX_SESSIONS_PER_USER
+  );
   return { token, csrf };
 }
 
-export function deleteSessionByToken(db: Db, token: string) {
-  db.prepare("DELETE FROM sessions WHERE id = ?").run(hashToken(token));
+export async function deleteSessionByToken(db: Db, token: string): Promise<void> {
+  await db.run("DELETE FROM sessions WHERE id = ?", hashToken(token));
 }
 
-export function deleteUserSessions(db: Db, userId: number, exceptSessionId?: string) {
+export async function deleteUserSessions(
+  db: Db,
+  userId: number,
+  exceptSessionId?: string
+): Promise<void> {
   if (exceptSessionId) {
-    db.prepare("DELETE FROM sessions WHERE user_id = ? AND id <> ?").run(userId, exceptSessionId);
+    await db.run("DELETE FROM sessions WHERE user_id = ? AND id <> ?", userId, exceptSessionId);
   } else {
-    db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+    await db.run("DELETE FROM sessions WHERE user_id = ?", userId);
   }
 }
 
-export function purgeExpiredSessions(db: Db, config: AppConfig) {
+export async function purgeExpiredSessions(db: Db, config: AppConfig): Promise<void> {
   const now = Date.now();
-  db.prepare("DELETE FROM sessions WHERE expires_at < ? OR last_seen_at < ?").run(
+  await db.run(
+    "DELETE FROM sessions WHERE expires_at < ? OR last_seen_at < ?",
     now,
     now - config.sessionTtlMs
   );
 }
 
-export function lookupSession(db: Db, token: string, config: AppConfig): AuthContext | null {
+export async function lookupSession(
+  db: Db,
+  token: string,
+  config: AppConfig
+): Promise<AuthContext | null> {
   if (token.length < 20 || token.length > 128) return null;
   const id = hashToken(token);
-  const session = db.prepare("SELECT * FROM sessions WHERE id = ?").get(id) as unknown as
-    | SessionRow
-    | undefined;
+  const session = await db.get<SessionRow>("SELECT * FROM sessions WHERE id = ?", id);
   if (!session) return null;
 
   const now = Date.now();
   if (session.expires_at < now || session.last_seen_at < now - config.sessionTtlMs) {
-    db.prepare("DELETE FROM sessions WHERE id = ?").run(id);
+    await db.run("DELETE FROM sessions WHERE id = ?", id);
     return null;
   }
 
-  const user = db.prepare("SELECT * FROM users WHERE id = ?").get(session.user_id) as unknown as
-    | UserRow
-    | undefined;
+  const user = await db.get<UserRow>("SELECT * FROM users WHERE id = ?", session.user_id);
   if (!user || user.status !== "active") {
-    deleteUserSessions(db, session.user_id);
+    await deleteUserSessions(db, session.user_id);
     return null;
   }
 
   if (now - session.last_seen_at > TOUCH_INTERVAL_MS) {
-    db.prepare("UPDATE sessions SET last_seen_at = ? WHERE id = ?").run(now, id);
+    await db.run("UPDATE sessions SET last_seen_at = ? WHERE id = ?", now, id);
     session.last_seen_at = now;
   }
   return { user, session };

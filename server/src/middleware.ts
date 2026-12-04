@@ -48,10 +48,10 @@ export function noStore(): RequestHandler {
 }
 
 export function authenticate(db: Db, config: AppConfig): RequestHandler {
-  return (req, res, next) => {
+  return async (req, res, next) => {
     const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
     res.locals.sessionToken = token ?? null;
-    res.locals.auth = token ? lookupSession(db, token, config) : null;
+    res.locals.auth = token ? await lookupSession(db, token, config) : null;
     next();
   };
 }

@@ -41,6 +41,7 @@ export async function startServer(
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "seal-sec-"));
   const config = loadConfig({
     dataDir,
+    database: { url: null, authToken: null },
     isProd: extra.isProd,
     allowedOrigins: [],
     allowedHosts: [],
@@ -48,7 +49,7 @@ export async function startServer(
     limits: { ...(useHighDefaults ? HIGH : {}), ...limits },
     storage: extra.storage,
   });
-  const ctx = createApp(config, { storageDrivers: extra.storageDrivers });
+  const ctx = await createApp(config, { storageDrivers: extra.storageDrivers });
   const server = http.createServer(ctx.app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as AddressInfo).port;

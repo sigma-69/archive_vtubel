@@ -30,11 +30,13 @@ export interface CreateAppOptions {
   storageDrivers?: Partial<Record<StorageProvider, StorageDriver>>;
 }
 
-export function createApp(config: AppConfig, opts: CreateAppOptions = {}) {
-  const db = openDb(config.dataDir);
+export async function createApp(config: AppConfig, opts: CreateAppOptions = {}) {
+  const db = await openDb(config);
   const storage = new MediaStorage(config, opts.storageDrivers);
-  purgeExpiredSessions(db, config);
-  const purgeTimer = setInterval(() => purgeExpiredSessions(db, config), 60 * 60 * 1000);
+  await purgeExpiredSessions(db, config);
+  const purgeTimer = setInterval(() => {
+    purgeExpiredSessions(db, config).catch(() => undefined);
+  }, 60 * 60 * 1000);
   purgeTimer.unref();
 
   const limiters = createLimiters(config);
@@ -76,8 +78,8 @@ export function createApp(config: AppConfig, opts: CreateAppOptions = {}) {
   app.get("/api/health", (_req, res) => {
     res.json({ status: "ok" });
   });
-  app.get("/api/settings/public", (_req, res) => {
-    const s = getSiteSettings(db);
+  app.get("/api/settings/public", async (_req, res) => {
+    const s = await getSiteSettings(db);
     res.json({
       registrationOpen: s.registrationOpen,
       uploadsEnabled: s.uploadsEnabled,

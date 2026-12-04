@@ -39,10 +39,11 @@ async function main() {
   const [command, ...rest] = process.argv.slice(2);
   const { flags, toggles } = parseFlags(rest);
   const config = loadConfig();
-  const db = openDb(config.dataDir);
+  const db = await openDb(config);
   const storage = new MediaStorage(config);
 
   if (command === "status") {
+    console.log(`Database backend:          ${db.kind} (${db.kind === "turso" ? db.target : "local SQLite"})`);
     console.log(`Active artwork provider:   ${storage.artworkProvider}`);
     console.log(`Active community provider: ${storage.communityProvider}`);
     console.log(`Configured providers:      ${storage.configuredProviders().join(", ")}`);
@@ -54,14 +55,14 @@ async function main() {
     }
     console.log("");
 
-    const artRows = db
-      .prepare("SELECT storage_provider AS p, COUNT(*) AS c, COALESCE(SUM(bytes), 0) AS b FROM artworks GROUP BY storage_provider")
-      .all() as unknown as Array<{ p: StorageProvider; c: number; b: number }>;
-    const commRows = db
-      .prepare(
+    const [artRows, commRows] = await Promise.all([
+      db.all<{ p: StorageProvider; c: number; b: number }>(
+        "SELECT storage_provider AS p, COUNT(*) AS c, COALESCE(SUM(bytes), 0) AS b FROM artworks GROUP BY storage_provider"
+      ),
+      db.all<{ p: StorageProvider; c: number; b: number }>(
         "SELECT storage_provider AS p, COUNT(*) AS c, COALESCE(SUM(image_bytes), 0) AS b FROM community_posts WHERE has_image = 1 GROUP BY storage_provider"
-      )
-      .all() as unknown as Array<{ p: StorageProvider; c: number; b: number }>;
+      ),
+    ]);
 
     for (const provider of ["local", "r2", "b2"] as const) {
       const a = artRows.find((r) => r.p === provider);
@@ -91,10 +92,10 @@ async function main() {
     let skipped = 0;
 
     if (scope === "all" || scope === "artworks") {
-      const rows = db
-        .prepare("SELECT id, file_key, has_original FROM artworks WHERE storage_provider = ?")
-        .all(from) as unknown as Array<{ id: string; file_key: string; has_original: number }>;
-      const updateArt = db.prepare("UPDATE artworks SET storage_provider = ? WHERE id = ?");
+      const rows = await db.all<{ id: string; file_key: string; has_original: number }>(
+        "SELECT id, file_key, has_original FROM artworks WHERE storage_provider = ?",
+        from
+      );
 
       for (const row of rows) {
         const full = await storage.readBuffer(from, row.file_key, "full");
@@ -108,17 +109,17 @@ async function main() {
           ? (await storage.readBuffer(from, row.file_key, "original")) ?? undefined
           : undefined;
         await storage.putMedia(to, row.file_key, { full, thumb, original });
-        updateArt.run(to, row.id);
+        await db.run("UPDATE artworks SET storage_provider = ? WHERE id = ?", to, row.id);
         if (deleteSource) await storage.deleteMedia(from, row.file_key);
         migrated++;
       }
     }
 
     if (scope === "all" || scope === "community") {
-      const rows = db
-        .prepare("SELECT id, file_key FROM community_posts WHERE has_image = 1 AND file_key IS NOT NULL AND storage_provider = ?")
-        .all(from) as unknown as Array<{ id: string; file_key: string }>;
-      const updateComm = db.prepare("UPDATE community_posts SET storage_provider = ? WHERE id = ?");
+      const rows = await db.all<{ id: string; file_key: string }>(
+        "SELECT id, file_key FROM community_posts WHERE has_image = 1 AND file_key IS NOT NULL AND storage_provider = ?",
+        from
+      );
 
       for (const row of rows) {
         const full = await storage.readBuffer(from, row.file_key, "full");
@@ -129,7 +130,7 @@ async function main() {
           continue;
         }
         await storage.putMedia(to, row.file_key, { full, thumb });
-        updateComm.run(to, row.id);
+        await db.run("UPDATE community_posts SET storage_provider = ? WHERE id = ?", to, row.id);
         if (deleteSource) await storage.deleteMedia(from, row.file_key);
         migrated++;
       }

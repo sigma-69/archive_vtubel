@@ -16,31 +16,33 @@ import type {
   UserRow,
 } from "./types.js";
 
-export function getProviderUsageBytes(db: Db, provider: StorageProvider): number {
-  const art = db
-    .prepare("SELECT COALESCE(SUM(bytes), 0) AS b FROM artworks WHERE storage_provider = ?")
-    .get(provider) as unknown as { b: number };
-  const comm = db
-    .prepare(
-      "SELECT COALESCE(SUM(image_bytes), 0) AS b FROM community_posts WHERE has_image = 1 AND storage_provider = ?"
-    )
-    .get(provider) as unknown as { b: number };
-  return Number(art.b ?? 0) + Number(comm.b ?? 0);
+export async function getProviderUsageBytes(db: Db, provider: StorageProvider): Promise<number> {
+  const [art, comm] = await Promise.all([
+    db.get<{ b: number }>(
+      "SELECT COALESCE(SUM(bytes), 0) AS b FROM artworks WHERE storage_provider = ?",
+      provider
+    ),
+    db.get<{ b: number }>(
+      "SELECT COALESCE(SUM(image_bytes), 0) AS b FROM community_posts WHERE has_image = 1 AND storage_provider = ?",
+      provider
+    ),
+  ]);
+  return Number(art?.b ?? 0) + Number(comm?.b ?? 0);
 }
 
 /**
  * Enforces per-provider soft storage caps (default 9.5 GB on R2/B2) BEFORE uploading
  * so cloud storage never accidentally crosses the 10 GB free-tier threshold.
  */
-export function assertStorageQuota(
+export async function assertStorageQuota(
   db: Db,
   config: AppConfig,
   provider: StorageProvider,
   incomingBytes = 0
-): void {
+): Promise<void> {
   const cap = config.storage.softCapBytes[provider];
   if (cap === null) return;
-  const used = getProviderUsageBytes(db, provider);
+  const used = await getProviderUsageBytes(db, provider);
   if (used + incomingBytes > cap) {
     const capGb = (cap / (1024 * 1024 * 1024)).toFixed(1);
     throw new ApiError(
@@ -51,11 +53,8 @@ export function assertStorageQuota(
   }
 }
 
-export function getSiteSettings(db: Db): SiteSettings {
-  const rows = db.prepare("SELECT key, value FROM site_settings").all() as unknown as Array<{
-    key: string;
-    value: string;
-  }>;
+export async function getSiteSettings(db: Db): Promise<SiteSettings> {
+  const rows = await db.all<{ key: string; value: string }>("SELECT key, value FROM site_settings");
   const map = new Map(rows.map((r) => [r.key, r.value]));
   const rawMax = (map.get("max_pending_per_user") ?? "").trim();
   const parsedMax = rawMax ? Number(rawMax) : null;
@@ -72,13 +71,12 @@ export function getSiteSettings(db: Db): SiteSettings {
   };
 }
 
-export function saveSiteSettings(db: Db, next: SiteSettings, actorId: number): SiteSettings {
+export async function saveSiteSettings(
+  db: Db,
+  next: SiteSettings,
+  actorId: number
+): Promise<SiteSettings> {
   const now = Date.now();
-  const upsert = db.prepare(
-    `INSERT INTO site_settings (key, value, updated_at, updated_by)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`
-  );
   const pairs: Array<[string, string]> = [
     ["registration_open", next.registrationOpen ? "1" : "0"],
     ["uploads_enabled", next.uploadsEnabled ? "1" : "0"],
@@ -87,22 +85,30 @@ export function saveSiteSettings(db: Db, next: SiteSettings, actorId: number): S
     ["max_pending_per_user", next.maxPendingPerUser === null ? "" : String(next.maxPendingPerUser)],
     ["announcement_banner", next.announcementBanner],
   ];
+  const placeholders = pairs.map(() => "(?, ?, ?, ?)").join(", ");
+  const params: Array<string | number> = [];
   for (const [k, v] of pairs) {
-    upsert.run(k, v, now, actorId);
+    params.push(k, v, now, actorId);
   }
+  await db.run(
+    `INSERT INTO site_settings (key, value, updated_at, updated_by)
+     VALUES ${placeholders}
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`,
+    ...params
+  );
   return getSiteSettings(db);
 }
 
-export function shouldAutoApprove(
+export async function shouldAutoApprove(
   db: Db,
   user: Pick<UserRow, "role" | "verified">,
   kind: "artwork" | "community"
-): boolean {
+): Promise<boolean> {
   if (user.role === "superadmin") return true;
   if (user.role === "mod") return true;
   if (user.role === "admin" && kind === "community") return true;
   if (!user.verified) return false;
-  const settings = getSiteSettings(db);
+  const settings = await getSiteSettings(db);
   return !settings.requireApprovalForVerified;
 }
 
@@ -149,15 +155,20 @@ export async function createUser(
   const isArtist = role === "superadmin" ? 1 : input.isArtist ? 1 : 0;
   const verified = role === "superadmin" ? 1 : input.verified ? 1 : 0;
   try {
-    const result = db
-      .prepare(
-        `INSERT INTO users (username, email, password_hash, role, is_artist, verified, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(input.username, input.email.toLowerCase(), hash, role, isArtist, verified, Date.now());
-    return db
-      .prepare("SELECT * FROM users WHERE id = ?")
-      .get(Number(result.lastInsertRowid)) as unknown as UserRow;
+    const result = await db.run(
+      `INSERT INTO users (username, email, password_hash, role, is_artist, verified, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      input.username,
+      input.email.toLowerCase(),
+      hash,
+      role,
+      isArtist,
+      verified,
+      Date.now()
+    );
+    const created = await db.get<UserRow>("SELECT * FROM users WHERE id = ?", result.lastInsertRowid);
+    if (!created) throw new Error("Failed to read inserted user.");
+    return created;
   } catch (err) {
     if (err instanceof Error && /UNIQUE/i.test(err.message)) {
       throw new ApiError(409, "account_exists", "Tên đăng nhập hoặc email đã được sử dụng.");
@@ -166,14 +177,23 @@ export async function createUser(
   }
 }
 
-export function findUserByIdentifier(db: Db, identifier: string): UserRow | undefined {
-  return db
-    .prepare("SELECT * FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE")
-    .get(identifier, identifier.toLowerCase()) as unknown as UserRow | undefined;
+export async function findUserByIdentifier(db: Db, identifier: string): Promise<UserRow | undefined> {
+  return db.get<UserRow>(
+    "SELECT * FROM users WHERE username = ? COLLATE NOCASE OR email = ? COLLATE NOCASE",
+    identifier,
+    identifier.toLowerCase()
+  );
 }
 
-export function audit(db: Db, actorId: number | null, action: string, target = "", detail = "") {
-  db.prepare("INSERT INTO audit_log (ts, actor_id, action, target, detail) VALUES (?, ?, ?, ?, ?)").run(
+export async function audit(
+  db: Db,
+  actorId: number | null,
+  action: string,
+  target = "",
+  detail = ""
+): Promise<void> {
+  await db.run(
+    "INSERT INTO audit_log (ts, actor_id, action, target, detail) VALUES (?, ?, ?, ?, ?)",
     Date.now(),
     actorId,
     action,
@@ -250,13 +270,15 @@ const ARTWORK_SELECT = `
   JOIN users u ON u.id = a.user_id
 `;
 
-export function getArtwork(db: Db, id: string, viewerUserId: number | null = null): ArtworkListRow | undefined {
-  return db
-    .prepare(`${ARTWORK_SELECT} WHERE a.id = ?`)
-    .get(viewerUserId, viewerUserId, id) as unknown as ArtworkListRow | undefined;
+export async function getArtwork(
+  db: Db,
+  id: string,
+  viewerUserId: number | null = null
+): Promise<ArtworkListRow | undefined> {
+  return db.get<ArtworkListRow>(`${ARTWORK_SELECT} WHERE a.id = ?`, viewerUserId, viewerUserId, id);
 }
 
-export function listArtworks(
+export async function listArtworks(
   db: Db,
   filter: {
     status?: string;
@@ -270,7 +292,7 @@ export function listArtworks(
     viewerUserId?: number | null;
     limit: number;
   }
-): { rows: ArtworkListRow[]; nextCursor: string | null } {
+): Promise<{ rows: ArtworkListRow[]; nextCursor: string | null }> {
   const sort: ArtworkSort = filter.sort ?? "newest";
   const viewerId = filter.viewerUserId ?? null;
   const where: string[] = [];
@@ -328,7 +350,7 @@ export function listArtworks(
   }
 
   const sql = `${ARTWORK_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ${orderBy} LIMIT ?`;
-  const rows = db.prepare(sql).all(...params, filter.limit + 1) as unknown as ArtworkListRow[];
+  const rows = await db.all<ArtworkListRow>(sql, ...params, filter.limit + 1);
   const hasMore = rows.length > filter.limit;
   const page = hasMore ? rows.slice(0, filter.limit) : rows;
   const last = page[page.length - 1];
@@ -340,9 +362,9 @@ export function listArtworks(
   return { rows: page, nextCursor };
 }
 
-export function getGalleryMeta(db: Db) {
-  const tagRows = db
-    .prepare(
+export async function getGalleryMeta(db: Db) {
+  const [tagRows, albumRows] = await Promise.all([
+    db.all<{ tag: string; count: number }>(
       `SELECT t.tag, COUNT(*) AS count
          FROM artwork_tags t
          JOIN artworks a ON a.id = t.artwork_id
@@ -350,17 +372,14 @@ export function getGalleryMeta(db: Db) {
         GROUP BY t.tag
         ORDER BY count DESC, t.tag ASC
         LIMIT 24`
-    )
-    .all() as unknown as Array<{ tag: string; count: number }>;
-
-  const albumRows = db
-    .prepare(
+    ),
+    db.all<{ album: string; count: number }>(
       `SELECT album, COUNT(*) AS count
          FROM artworks
         WHERE status = 'approved' AND album != ''
         GROUP BY album`
-    )
-    .all() as unknown as Array<{ album: string; count: number }>;
+    ),
+  ]);
 
   const albums = { anniversary: 0, offline: 0, milestone: 0 };
   for (const r of albumRows) {
@@ -455,17 +474,20 @@ export function toCommunityPostDto(
   };
 }
 
-export function getCommunityPost(
+export async function getCommunityPost(
   db: Db,
   id: string,
   viewerUserId: number | null = null
-): CommunityPostListRow | undefined {
-  return db
-    .prepare(`${COMMUNITY_SELECT} WHERE p.id = ?`)
-    .get(viewerUserId, viewerUserId, id) as unknown as CommunityPostListRow | undefined;
+): Promise<CommunityPostListRow | undefined> {
+  return db.get<CommunityPostListRow>(
+    `${COMMUNITY_SELECT} WHERE p.id = ?`,
+    viewerUserId,
+    viewerUserId,
+    id
+  );
 }
 
-export function listCommunityPosts(
+export async function listCommunityPosts(
   db: Db,
   filter: {
     status?: string;
@@ -477,7 +499,7 @@ export function listCommunityPosts(
     viewerUserId?: number | null;
     limit: number;
   }
-): { rows: CommunityPostListRow[]; nextCursor: string | null } {
+): Promise<{ rows: CommunityPostListRow[]; nextCursor: string | null }> {
   const sort: ArtworkSort = filter.sort ?? "newest";
   const viewerId = filter.viewerUserId ?? null;
   const where: string[] = [];
@@ -527,7 +549,7 @@ export function listCommunityPosts(
   }
 
   const sql = `${COMMUNITY_SELECT} ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ${orderBy} LIMIT ?`;
-  const rows = db.prepare(sql).all(...params, filter.limit + 1) as unknown as CommunityPostListRow[];
+  const rows = await db.all<CommunityPostListRow>(sql, ...params, filter.limit + 1);
   const hasMore = rows.length > filter.limit;
   const page = hasMore ? rows.slice(0, filter.limit) : rows;
   const last = page[page.length - 1];

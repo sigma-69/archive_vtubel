@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1179.0",
+    "@libsql/client": "^0.18.0",
     "express": "^5.1.0",
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",

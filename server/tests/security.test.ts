@@ -4,6 +4,8 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { after, before, describe, it } from "node:test";
 import sharp from "sharp";
+import { loadConfig } from "../src/config.js";
+import { openDb } from "../src/db.js";
 import type { StorageDriver } from "../src/storage.js";
 import type { StorageProvider } from "../src/types.js";
 import {
@@ -27,8 +29,9 @@ let alice: Client;
 let bob: Client;
 let aliceArtId = "";
 
-function fileKeyOf(id: string): string {
-  return (srv.db.prepare("SELECT file_key FROM artworks WHERE id = ?").get(id) as any).file_key;
+async function fileKeyOf(id: string): Promise<string> {
+  const row = await srv.db.get<{ file_key: string }>("SELECT file_key FROM artworks WHERE id = ?", id);
+  return row!.file_key;
 }
 const uploadsDir = () => path.join(srv.dataDir, "uploads");
 
@@ -198,18 +201,16 @@ describe("B. Registration", () => {
       });
       assert.equal(res.status, 400);
     }
-    const count = srv.db.prepare("SELECT COUNT(*) AS c FROM users WHERE role='superadmin'").get() as any;
+    const count = (await srv.db.get<{ c: number }>("SELECT COUNT(*) AS c FROM users WHERE role='superadmin'"))!;
     assert.equal(count.c, 1);
-    assert.equal(srv.db.prepare("SELECT 1 FROM users WHERE username='mass_user'").get(), undefined);
+    assert.equal(await srv.db.get("SELECT 1 FROM users WHERE username='mass_user'"), undefined);
   });
 
-  it("the database itself forbids a second superadmin", () => {
-    assert.throws(() =>
-      srv.db
-        .prepare(
-          "INSERT INTO users (username,email,password_hash,role,created_at) VALUES ('x_two','x2@example.com','h','superadmin',1)"
-        )
-        .run()
+  it("the database itself forbids a second superadmin", async () => {
+    await assert.rejects(() =>
+      srv.db.run(
+        "INSERT INTO users (username,email,password_hash,role,created_at) VALUES ('x_two','x2@example.com','h','superadmin',1)"
+      )
     );
   });
 
@@ -237,8 +238,8 @@ describe("B. Registration", () => {
     }
   });
 
-  it("stores only a salted scrypt hash and a lower-cased email", () => {
-    const row = srv.db.prepare("SELECT * FROM users WHERE username = 'alice_w'").get() as any;
+  it("stores only a salted scrypt hash and a lower-cased email", async () => {
+    const row = (await srv.db.get<any>("SELECT * FROM users WHERE username = 'alice_w'"))!;
     assert.match(row.password_hash, /^scrypt\$\d+\$\d+\$\d+\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/);
     assert.ok(!row.password_hash.includes(STRONG));
     assert.equal(row.email, "alice@example.com");
@@ -289,7 +290,7 @@ describe("C. Login, lockout & session lifecycle", () => {
     }
     const locked = await new Client(srv).login("carol_w", STRONG);
     assert.equal(locked.status, 401);
-    srv.db.prepare("UPDATE users SET locked_until = 0 WHERE username = 'carol_w'").run();
+    await srv.db.run("UPDATE users SET locked_until = 0 WHERE username = 'carol_w'");
     assert.equal((await new Client(srv).login("carol_w", STRONG)).status, 200);
   });
 
@@ -299,7 +300,7 @@ describe("C. Login, lockout & session lifecycle", () => {
       const res = await new Client(srv).login(p, "' OR '1'='1");
       assert.equal(res.status, 401, p);
     }
-    assert.ok((srv.db.prepare("SELECT COUNT(*) AS c FROM users").get() as any).c >= 3);
+    assert.ok(((await srv.db.get<{ c: number }>("SELECT COUNT(*) AS c FROM users"))!).c >= 3);
   });
 
   it("logout destroys the session server-side (replaying the old cookie fails)", async () => {
@@ -321,7 +322,7 @@ describe("C. Login, lockout & session lifecycle", () => {
       const token = c.cookies.get("sid")!;
       assert.ok(token.length >= 40);
       tokens.add(token);
-      const stored = srv.db.prepare("SELECT 1 FROM sessions WHERE id = ?").get(token);
+      const stored = await srv.db.get("SELECT 1 FROM sessions WHERE id = ?", token);
       assert.equal(stored, undefined, "raw token must not be stored");
     }
     assert.equal(tokens.size, 4);
@@ -351,12 +352,12 @@ describe("C. Login, lockout & session lifecycle", () => {
   it("expired and idle sessions are rejected", async () => {
     const c = new Client(srv);
     await c.register("erin_w", "erin@example.com", STRONG);
-    srv.db.prepare("UPDATE sessions SET expires_at = 1 WHERE user_id = (SELECT id FROM users WHERE username='erin_w')").run();
+    await srv.db.run("UPDATE sessions SET expires_at = 1 WHERE user_id = (SELECT id FROM users WHERE username='erin_w')");
     assert.equal((await c.get("/api/me/artworks")).status, 401);
 
     const d = new Client(srv);
     await d.login("erin_w", STRONG);
-    srv.db.prepare("UPDATE sessions SET last_seen_at = 1 WHERE user_id = (SELECT id FROM users WHERE username='erin_w')").run();
+    await srv.db.run("UPDATE sessions SET last_seen_at = 1 WHERE user_id = (SELECT id FROM users WHERE username='erin_w')");
     assert.equal((await d.get("/api/me/artworks")).status, 401);
   });
 
@@ -436,7 +437,7 @@ describe("D. Authorization & access control", () => {
     // and approving your own upload by hand must not work
     const self = await alice.post(`/api/admin/artworks/${aliceArtId}/review`, { decision: "approve" });
     assert.equal(self.status, 403);
-    const row = srv.db.prepare("SELECT status FROM artworks WHERE id = ?").get(aliceArtId) as any;
+    const row = (await srv.db.get<{ status: string }>("SELECT status FROM artworks WHERE id = ?", aliceArtId))!;
     assert.equal(row.status, "pending");
   });
 
@@ -456,7 +457,7 @@ describe("D. Authorization & access control", () => {
   it("IDOR: users cannot delete someone else's artwork (indistinguishable 404)", async () => {
     const res = await bob.del(`/api/artworks/${aliceArtId}`);
     assert.equal(res.status, 404);
-    assert.ok(srv.db.prepare("SELECT 1 FROM artworks WHERE id = ?").get(aliceArtId));
+    assert.ok(await srv.db.get("SELECT 1 FROM artworks WHERE id = ?", aliceArtId));
     const missing = await bob.del(`/api/artworks/${"0".repeat(32)}`);
     assert.equal(missing.status, 404);
     assert.deepEqual(res.body, missing.body);
@@ -468,17 +469,17 @@ describe("D. Authorization & access control", () => {
   });
 
   it("status / owner injection through upload fields is refused", async () => {
-    const before = (srv.db.prepare("SELECT COUNT(*) AS c FROM artworks").get() as any).c;
+    const before = ((await srv.db.get<{ c: number }>("SELECT COUNT(*) AS c FROM artworks"))!).c;
     for (const fields of [{ status: "approved" }, { user_id: "1" }, { reviewedBy: "1" }, { id: "1".repeat(32) }]) {
       const res = await alice.upload(await makePng(), { fields });
       assert.equal(res.status, 400, JSON.stringify(fields));
     }
-    const after = (srv.db.prepare("SELECT COUNT(*) AS c FROM artworks").get() as any).c;
+    const after = ((await srv.db.get<{ c: number }>("SELECT COUNT(*) AS c FROM artworks"))!).c;
     assert.equal(after, before);
   });
 
   it("super admin cannot be banned (not even by themselves) and unknown ids give 404", async () => {
-    const adminId = (srv.db.prepare("SELECT id FROM users WHERE role='superadmin'").get() as any).id;
+    const adminId = ((await srv.db.get<{ id: number }>("SELECT id FROM users WHERE role='superadmin'"))!).id;
     assert.equal((await admin.post(`/api/admin/users/${adminId}/status`, { status: "banned" })).status, 403);
     assert.equal((await admin.post("/api/admin/users/99999/status", { status: "banned" })).status, 404);
     assert.equal((await admin.post("/api/admin/users/abc/status", { status: "banned" })).status, 404);
@@ -575,7 +576,7 @@ describe("E. CSRF", () => {
 // =============================================================================================
 describe("F. Injection & hostile input", () => {
   it("SQL injection in query parameters is rejected by validation (400) and harms nothing", async () => {
-    const before = (srv.db.prepare("SELECT COUNT(*) AS c FROM users").get() as any).c;
+    const before = ((await srv.db.get<{ c: number }>("SELECT COUNT(*) AS c FROM users"))!).c;
     const g = new Client(srv);
     const urls = [
       "/api/artworks?category=' OR 1=1--",
@@ -589,7 +590,7 @@ describe("F. Injection & hostile input", () => {
       const res = await g.get(encodeURI(url));
       assert.equal(res.status, 400, url);
     }
-    const after = (srv.db.prepare("SELECT COUNT(*) AS c FROM users").get() as any).c;
+    const after = ((await srv.db.get<{ c: number }>("SELECT COUNT(*) AS c FROM users"))!).c;
     assert.equal(after, before);
   });
 
@@ -690,7 +691,7 @@ describe("G. Upload hardening", () => {
   it("stored files are genuine WebP (RIFF/WEBP) with random hex names inside the uploads dir only", async () => {
     const res = await alice.upload(await makeJpeg(), { filename: "../../evil.php.png" });
     assert.equal(res.status, 201);
-    const key = fileKeyOf(res.body.item.id);
+    const key = await fileKeyOf(res.body.item.id);
     const full = fs.readFileSync(path.join(uploadsDir(), `${key}.webp`));
     assert.equal(full.subarray(0, 4).toString(), "RIFF");
     assert.equal(full.subarray(8, 12).toString(), "WEBP");
@@ -731,7 +732,7 @@ describe("G. Upload hardening", () => {
     const poly = Buffer.concat([png, Buffer.from(`<?php echo '${marker}'; ?><script>alert('${marker}')</script>`)]);
     const res = await alice.upload(poly, { filename: "poly.png" });
     assert.equal(res.status, 201, res.text);
-    const key = fileKeyOf(res.body.item.id);
+    const key = await fileKeyOf(res.body.item.id);
     for (const name of [`${key}.webp`, `${key}.thumb.webp`]) {
       assert.ok(!fs.readFileSync(path.join(uploadsDir(), name)).includes(marker), `${name} still holds payload`);
     }
@@ -747,7 +748,7 @@ describe("G. Upload hardening", () => {
     assert.ok(jpeg.includes(secret), "test image must contain the marker");
     const res = await alice.upload(jpeg, { type: "image/jpeg", filename: "exif.jpg" });
     assert.equal(res.status, 201);
-    const key = fileKeyOf(res.body.item.id);
+    const key = await fileKeyOf(res.body.item.id);
     const stored = fs.readFileSync(path.join(uploadsDir(), `${key}.webp`));
     assert.ok(!stored.includes(secret));
     const meta = await sharp(stored).metadata();
@@ -853,7 +854,7 @@ describe("H. Moderation flow & media delivery", () => {
   it("deleting an artwork removes DB row and both files from disk", async () => {
     const up = await alice.upload(await makePng(), { fields: { title: "To delete" } });
     const id = up.body.item.id;
-    const key = fileKeyOf(id);
+    const key = await fileKeyOf(id);
     assert.ok(fs.existsSync(path.join(uploadsDir(), `${key}.webp`)));
     assert.equal((await admin.del(`/api/admin/artworks/${id}`)).status, 200);
     await new Promise((r) => setTimeout(r, 150));
@@ -907,7 +908,7 @@ describe("I. Quotas & rate limiting (isolated servers with production-like limit
     try {
       const c = new Client(s);
       await c.register("quota_u", "quota@example.com", STRONG);
-      s.db.prepare("UPDATE users SET is_artist = 1 WHERE username = 'quota_u'").run();
+      await s.db.run("UPDATE users SET is_artist = 1 WHERE username = 'quota_u'");
       assert.equal((await c.upload(await makePng())).status, 201);
       assert.equal((await c.upload(await makePng())).status, 201);
       assert.equal((await c.upload(await makePng())).status, 429);
@@ -921,7 +922,7 @@ describe("I. Quotas & rate limiting (isolated servers with production-like limit
     try {
       const c = new Client(s);
       await c.register("cap_u", "cap@example.com", STRONG);
-      s.db.prepare("UPDATE users SET is_artist = 1 WHERE username = 'cap_u'").run();
+      await s.db.run("UPDATE users SET is_artist = 1 WHERE username = 'cap_u'");
       assert.equal((await c.upload(await makePng())).status, 201);
       assert.equal((await c.upload(await makePng())).status, 201);
       assert.equal((await c.upload(await makePng())).status, 429);
@@ -999,9 +1000,9 @@ describe("J. Production hardening & misc", () => {
       assert.equal((await c.login("bob_w", STRONG)).status, 200);
       clients.push(c);
     }
-    const count = srv.db
-      .prepare("SELECT COUNT(*) AS c FROM sessions WHERE user_id = (SELECT id FROM users WHERE username='bob_w')")
-      .get() as any;
+    const count = (await srv.db.get<{ c: number }>(
+      "SELECT COUNT(*) AS c FROM sessions WHERE user_id = (SELECT id FROM users WHERE username='bob_w')"
+    ))!;
     assert.ok(count.c <= 10, `sessions kept: ${count.c}`);
     assert.equal((await clients[0].get("/api/me/artworks")).status, 401, "oldest session evicted");
     assert.equal((await clients[11].get("/api/me/artworks")).status, 200, "newest session alive");
@@ -1021,7 +1022,7 @@ describe("J. Production hardening & misc", () => {
     for (let i = 0; i < 6; i++) {
       const c = new Client(srv);
       await c.register(`burst_u${i}`, `burst${i}@example.com`, STRONG);
-      srv.db.prepare("UPDATE users SET is_artist = 1 WHERE username = ?").run(`burst_u${i}`);
+      await srv.db.run("UPDATE users SET is_artist = 1 WHERE username = ?", `burst_u${i}`);
       users.push(c);
     }
     const results = await Promise.all(users.map((c) => c.upload(png)));
@@ -1202,7 +1203,7 @@ describe("K. Discovery (Search, Tags, Albums), Likes & Public Artist Profiles", 
     // Banned artist profile returns 404 publicly
     const bannedUser = new Client(srv);
     await bannedUser.register("ban_artist", "ban_artist@example.com", STRONG);
-    const uRow = srv.db.prepare("SELECT id FROM users WHERE username = 'ban_artist'").get() as any;
+    const uRow = (await srv.db.get<{ id: number }>("SELECT id FROM users WHERE username = 'ban_artist'"))!;
     await admin.post(`/api/admin/users/${uRow.id}/role`, { isArtist: true, verified: false });
     await admin.post(`/api/admin/users/${uRow.id}/status`, { status: "banned" });
     assert.equal((await guest.get("/api/artists/ban_artist")).status, 404);
@@ -1362,7 +1363,7 @@ describe("L. Role Separation (User vs Artist vs Verified Checkmark) & Request Wo
     assert.ok(verifiedDir.body.items.some((a: any) => a.username === "kuro_art" && a.isArtist === true && a.verified === true));
 
     // Revoking isArtist & verified flags blocks gallery uploads; cannot target superadmin
-    const adminRow = srv.db.prepare("SELECT id FROM users WHERE role = 'superadmin'").get() as any;
+    const adminRow = (await srv.db.get<{ id: number }>("SELECT id FROM users WHERE role = 'superadmin'"))!;
     assert.equal(
       (await admin.post(`/api/admin/users/${adminRow.id}/role`, { role: "user", isArtist: false, verified: false })).status,
       403
@@ -1914,8 +1915,18 @@ describe("O. 3-Tier Archival Image Quality & Multi-Provider Storage Routing", ()
       const stats = await owner.get("/api/admin/stats");
       const r2Row = stats.body.storage.byProvider.find((p: any) => p.provider === "r2");
       assert.equal(r2Row.softCapBytes, 120);
+      assert.equal(stats.body.database.kind, "local");
     } finally {
       await cappedSrv.close();
     }
+  });
+
+  it("requires TURSO_AUTH_TOKEN when a remote libSQL URL is configured", async () => {
+    const cfg = loadConfig({
+      dataDir: srv.dataDir,
+      database: { url: "libsql://example-db.turso.io", authToken: null },
+    });
+    await assert.rejects(() => openDb(cfg), /TURSO_AUTH_TOKEN/);
+    assert.equal(srv.db.kind, "local");
   });
 });

@@ -36,7 +36,7 @@ async function main() {
   const [command, ...rest] = process.argv.slice(2);
   const flags = parseFlags(rest);
   const config = loadConfig();
-  const db = openDb(config.dataDir);
+  const db = await openDb(config);
 
   if (command === "create") {
     const username = usernameSchema.safeParse(flags.username ?? process.env.SUPERADMIN_USERNAME);
@@ -44,9 +44,9 @@ async function main() {
     if (!username.success) fail("Cần --username hợp lệ (3-24 ký tự chữ/số/_).");
     if (!email.success) fail("Cần --email hợp lệ.");
 
-    const existing = db.prepare("SELECT username FROM users WHERE role = 'superadmin'").get() as
-      | { username: string }
-      | undefined;
+    const existing = await db.get<{ username: string }>(
+      "SELECT username FROM users WHERE role = 'superadmin'"
+    );
     if (existing) fail(`Super admin đã tồn tại (${existing.username}). Dùng "npm run admin:reset" để đặt lại mật khẩu.`);
 
     const provided = flags.password ?? process.env.SUPERADMIN_PASSWORD;
@@ -60,10 +60,11 @@ async function main() {
       password,
       role: "superadmin",
     });
-    audit(db, user.id, "superadmin.create", String(user.id));
-    console.log(`✓ Đã tạo super admin "${user.username}".`);
+    await audit(db, user.id, "superadmin.create", String(user.id));
+    console.log(`✓ Đã tạo super admin "${user.username}" (${db.kind}).`);
 
     if (!provided) {
+      fs.mkdirSync(config.dataDir, { recursive: true });
       const file = path.join(config.dataDir, "superadmin-initial-password.txt");
       fs.writeFileSync(file, `username: ${user.username}\npassword: ${password}\n`, { mode: 0o600 });
       console.log(`  Mật khẩu ngẫu nhiên đã lưu tại: ${file}`);
@@ -72,9 +73,10 @@ async function main() {
   } else if (command === "reset") {
     const username = usernameSchema.safeParse(flags.username);
     if (!username.success) fail("Cần --username của super admin.");
-    const user = db
-      .prepare("SELECT id, username, email FROM users WHERE username = ? COLLATE NOCASE AND role = 'superadmin'")
-      .get(username.data) as { id: number; username: string; email: string } | undefined;
+    const user = await db.get<{ id: number; username: string; email: string }>(
+      "SELECT id, username, email FROM users WHERE username = ? COLLATE NOCASE AND role = 'superadmin'",
+      username.data
+    );
     if (!user) fail("Không tìm thấy super admin với tên đăng nhập này.");
 
     const provided = flags.password;
@@ -82,14 +84,16 @@ async function main() {
     const policy = passwordPolicyError(password, { username: user.username, email: user.email });
     if (policy) fail(policy);
 
-    db.prepare("UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = 0 WHERE id = ?").run(
+    await db.run(
+      "UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = 0 WHERE id = ?",
       await hashPassword(password),
       user.id
     );
-    db.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id);
-    audit(db, user.id, "superadmin.reset", String(user.id));
-    console.log(`✓ Đã đặt lại mật khẩu cho "${user.username}" và đăng xuất mọi phiên.`);
+    await db.run("DELETE FROM sessions WHERE user_id = ?", user.id);
+    await audit(db, user.id, "superadmin.reset", String(user.id));
+    console.log(`✓ Đã đặt lại mật khẩu cho "${user.username}" (${db.kind}) và đăng xuất mọi phiên.`);
     if (!provided) {
+      fs.mkdirSync(config.dataDir, { recursive: true });
       const file = path.join(config.dataDir, "superadmin-initial-password.txt");
       fs.writeFileSync(file, `username: ${user.username}\npassword: ${password}\n`, { mode: 0o600 });
       console.log(`  Mật khẩu mới đã lưu tại: ${file}`);

@@ -27,7 +27,7 @@ interface ArtistDirectoryRow {
 export function artistRoutes(db: Db): Router {
   const router = Router();
 
-  router.get("/", (req, res) => {
+  router.get("/", async (req, res) => {
     const q = parseInput(artistDirectoryQuerySchema, req.query);
     const where: string[] = ["u.status = 'active'", "(u.is_artist = 1 OR u.role = 'superadmin')"];
     const params: string[] = [];
@@ -45,33 +45,32 @@ export function artistRoutes(db: Db): Router {
       params.push(pattern, pattern, pattern);
     }
 
-    const rows = db
-      .prepare(
-        `SELECT
-           u.username,
-           u.display_name,
-           u.role,
-           u.is_artist,
-           u.verified,
-           u.commission_status,
-           u.bio,
-           u.social_url,
-           u.created_at,
-           (SELECT COUNT(*) FROM artworks a WHERE a.user_id = u.id AND a.status = 'approved') AS artwork_count,
-           (SELECT COUNT(*)
-              FROM artwork_likes l
-              JOIN artworks a ON a.id = l.artwork_id
-             WHERE a.user_id = u.id AND a.status = 'approved') AS total_likes
-         FROM users u
-         WHERE ${where.join(" AND ")}
-         ORDER BY
-           CASE WHEN u.role = 'superadmin' THEN 2 WHEN u.verified = 1 THEN 1 ELSE 0 END DESC,
-           artwork_count DESC,
-           total_likes DESC,
-           u.created_at ASC
-         LIMIT 100`
-      )
-      .all(...params) as unknown as ArtistDirectoryRow[];
+    const rows = await db.all<ArtistDirectoryRow>(
+      `SELECT
+         u.username,
+         u.display_name,
+         u.role,
+         u.is_artist,
+         u.verified,
+         u.commission_status,
+         u.bio,
+         u.social_url,
+         u.created_at,
+         (SELECT COUNT(*) FROM artworks a WHERE a.user_id = u.id AND a.status = 'approved') AS artwork_count,
+         (SELECT COUNT(*)
+            FROM artwork_likes l
+            JOIN artworks a ON a.id = l.artwork_id
+           WHERE a.user_id = u.id AND a.status = 'approved') AS total_likes
+       FROM users u
+       WHERE ${where.join(" AND ")}
+       ORDER BY
+         CASE WHEN u.role = 'superadmin' THEN 2 WHEN u.verified = 1 THEN 1 ELSE 0 END DESC,
+         artwork_count DESC,
+         total_likes DESC,
+         u.created_at ASC
+       LIMIT 100`,
+      ...params
+    );
 
     res.json({
       items: rows.map((r) => ({
@@ -90,20 +89,19 @@ export function artistRoutes(db: Db): Router {
     });
   });
 
-  router.get("/:username", (req, res) => {
+  router.get("/:username", async (req, res) => {
     const rawUsername = String(req.params.username ?? "");
     if (!usernameSchema.safeParse(rawUsername).success) {
       return sendError(res, 404, "not_found", "Không tìm thấy họa sĩ.");
     }
 
-    const user = db
-      .prepare(
-        `SELECT * FROM users
-          WHERE username = ? COLLATE NOCASE
-            AND status = 'active'
-            AND (is_artist = 1 OR role = 'superadmin')`
-      )
-      .get(rawUsername) as unknown as UserRow | undefined;
+    const user = await db.get<UserRow>(
+      `SELECT * FROM users
+        WHERE username = ? COLLATE NOCASE
+          AND status = 'active'
+          AND (is_artist = 1 OR role = 'superadmin')`,
+      rawUsername
+    );
 
     if (!user) {
       return sendError(res, 404, "not_found", "Không tìm thấy họa sĩ.");
@@ -112,25 +110,26 @@ export function artistRoutes(db: Db): Router {
     const q = parseInput(listQuerySchema, req.query);
     const auth = getAuth(res);
 
-    const stats = db
-      .prepare(
+    const [stats, list] = await Promise.all([
+      db.get<{ artwork_count: number; total_likes: number }>(
         `SELECT
            (SELECT COUNT(*) FROM artworks WHERE user_id = ? AND status = 'approved') AS artwork_count,
            (SELECT COUNT(*)
               FROM artwork_likes l
               JOIN artworks a ON a.id = l.artwork_id
-             WHERE a.user_id = ? AND a.status = 'approved') AS total_likes`
-      )
-      .get(user.id, user.id) as unknown as { artwork_count: number; total_likes: number };
-
-    const { rows, nextCursor } = listArtworks(db, {
-      status: "approved",
-      userId: user.id,
-      sort: q.sort,
-      cursor: q.cursor,
-      viewerUserId: auth?.user.id ?? null,
-      limit: q.limit ?? 24,
-    });
+             WHERE a.user_id = ? AND a.status = 'approved') AS total_likes`,
+        user.id,
+        user.id
+      ),
+      listArtworks(db, {
+        status: "approved",
+        userId: user.id,
+        sort: q.sort,
+        cursor: q.cursor,
+        viewerUserId: auth?.user.id ?? null,
+        limit: q.limit ?? 24,
+      }),
+    ]);
 
     res.json({
       artist: {
@@ -143,11 +142,11 @@ export function artistRoutes(db: Db): Router {
         bio: user.bio,
         socialUrl: user.social_url,
         joinedAt: user.created_at,
-        artworkCount: Number(stats.artwork_count ?? 0),
-        totalLikes: Number(stats.total_likes ?? 0),
+        artworkCount: Number(stats?.artwork_count ?? 0),
+        totalLikes: Number(stats?.total_likes ?? 0),
       },
-      items: rows.map((r) => toArtworkDto(r, false, q.sort)),
-      nextCursor,
+      items: list.rows.map((r) => toArtworkDto(r, false, q.sort)),
+      nextCursor: list.nextCursor,
     });
   });
 

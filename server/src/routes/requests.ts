@@ -15,17 +15,16 @@ export function requestRoutes(db: Db): Router {
   const router = Router();
   router.use(requireAuth);
 
-  router.get("/mine", (_req, res) => {
+  router.get("/mine", async (_req, res) => {
     const auth = getAuth(res)!;
-    const rows = db
-      .prepare(
-        "SELECT * FROM role_requests WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 20"
-      )
-      .all(auth.user.id) as unknown as RoleRequestRow[];
+    const rows = await db.all<RoleRequestRow>(
+      "SELECT * FROM role_requests WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 20",
+      auth.user.id
+    );
     res.json({ items: rows.map(toRoleRequestDto) });
   });
 
-  router.post("/", (req, res) => {
+  router.post("/", async (req, res) => {
     const auth = getAuth(res)!;
     const body = parseInput(roleRequestCreateSchema, req.body);
 
@@ -51,18 +50,23 @@ export function requestRoutes(db: Db): Router {
     const displayName = body.displayName || auth.user.display_name;
 
     try {
-      const result = db
-        .prepare(
-          `INSERT INTO role_requests (user_id, type, display_name, portfolio_url, note, status, created_at)
-           VALUES (?, ?, ?, ?, ?, 'pending', ?)`
-        )
-        .run(auth.user.id, body.type, displayName, portfolioUrl, body.note, Date.now());
+      const result = await db.run(
+        `INSERT INTO role_requests (user_id, type, display_name, portfolio_url, note, status, created_at)
+         VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
+        auth.user.id,
+        body.type,
+        displayName,
+        portfolioUrl,
+        body.note,
+        Date.now()
+      );
 
-      const row = db
-        .prepare("SELECT * FROM role_requests WHERE id = ?")
-        .get(Number(result.lastInsertRowid)) as unknown as RoleRequestRow;
+      const row = (await db.get<RoleRequestRow>(
+        "SELECT * FROM role_requests WHERE id = ?",
+        result.lastInsertRowid
+      ))!;
 
-      audit(db, auth.user.id, `request.submit.${body.type}`, String(row.id));
+      await audit(db, auth.user.id, `request.submit.${body.type}`, String(row.id));
       res.status(201).json({ item: toRoleRequestDto(row) });
     } catch (err) {
       if (err instanceof Error && /UNIQUE/i.test(err.message)) {

@@ -65,7 +65,7 @@ export function mediaRoutes(db: Db, storage: MediaStorage): Router {
     const notFound = () => sendError(res, 404, "not_found", "Không tìm thấy ảnh.");
 
     if (!ARTWORK_ID.test(id) || (variant !== "full" && variant !== "thumb")) return notFound();
-    const row = getCommunityPost(db, id);
+    const row = await getCommunityPost(db, id);
     if (!row || !row.has_image || !row.file_key) return notFound();
 
     const isPublic = row.status === "approved";
@@ -87,7 +87,7 @@ export function mediaRoutes(db: Db, storage: MediaStorage): Router {
     const notFound = () => sendError(res, 404, "not_found", "Không tìm thấy ảnh.");
     if (!ARTWORK_ID.test(id)) return notFound();
 
-    const row = getArtwork(db, id);
+    const row = await getArtwork(db, id);
     if (!row) return notFound();
 
     const isPublic = row.status === "approved";
@@ -123,7 +123,7 @@ export function mediaRoutes(db: Db, storage: MediaStorage): Router {
     const notFound = () => sendError(res, 404, "not_found", "Không tìm thấy ảnh.");
 
     if (!ARTWORK_ID.test(id) || (variant !== "full" && variant !== "thumb")) return notFound();
-    const row = getArtwork(db, id);
+    const row = await getArtwork(db, id);
     if (!row) return notFound();
 
     const isPublic = row.status === "approved";

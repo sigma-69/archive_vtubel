@@ -35,11 +35,18 @@ export interface StorageConfig {
   softCapBytes: Record<StorageProvider, number | null>;
 }
 
+export interface DatabaseConfig {
+  /** Optional remote Turso / libSQL URL. When null, falls back to local SQLite in `dataDir/app.db`. */
+  url: string | null;
+  authToken: string | null;
+}
+
 export interface AppConfig {
-  /** Directory dedicated to structured database data (users, sessions, metadata, audit logs). */
+  /** Directory dedicated to structured local SQLite data and CLI credentials. */
   dataDir: string;
   /** Separate directory dedicated to local binary media blobs (never mixed with user DB). */
   mediaDir: string;
+  database: DatabaseConfig;
   isProd: boolean;
   port: number;
   host: string;
@@ -54,9 +61,10 @@ export interface AppConfig {
   storage: StorageConfig;
 }
 
-export type ConfigOverrides = Partial<Omit<AppConfig, "limits" | "storage">> & {
+export type ConfigOverrides = Partial<Omit<AppConfig, "limits" | "storage" | "database">> & {
   limits?: Partial<RateLimits>;
   storage?: Partial<StorageConfig>;
+  database?: Partial<DatabaseConfig>;
 };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -213,9 +221,17 @@ export function loadConfig(overrides: ConfigOverrides = {}): AppConfig {
     process.env.MEDIA_DIR ??
     (overrides.dataDir ? path.join(dataDir, "uploads") : path.resolve(here, "../media"));
 
+  const envDbUrl = process.env.TURSO_DATABASE_URL?.trim() || null;
+  const envDbToken = process.env.TURSO_AUTH_TOKEN?.trim() || null;
+  const database: DatabaseConfig = {
+    url: overrides.database?.url !== undefined ? overrides.database.url : envDbUrl,
+    authToken: overrides.database?.authToken !== undefined ? overrides.database.authToken : envDbToken,
+  };
+
   return {
     dataDir,
     mediaDir,
+    database,
     isProd,
     port,
     host: overrides.host ?? process.env.HOST ?? "127.0.0.1",

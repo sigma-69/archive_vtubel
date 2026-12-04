@@ -49,7 +49,7 @@ export function authRoutes(
   });
 
   router.post("/register", limiters.register, async (req, res) => {
-    if (!getSiteSettings(db).registrationOpen) {
+    if (!(await getSiteSettings(db)).registrationOpen) {
       return sendError(
         res,
         403,
@@ -74,16 +74,16 @@ export function authRoutes(
     });
 
     const presented = res.locals.sessionToken as string | null;
-    if (presented) deleteSessionByToken(db, presented);
-    const { token, csrf } = createSession(db, user.id, config);
+    if (presented) await deleteSessionByToken(db, presented);
+    const { token, csrf } = await createSession(db, user.id, config);
     setSessionCookie(res, token, config);
-    audit(db, user.id, "user.register", String(user.id));
+    await audit(db, user.id, "user.register", String(user.id));
     res.status(201).json({ user: publicUser(user), csrfToken: csrf });
   });
 
   router.post("/login", limiters.login, async (req, res) => {
     const body = parseInput(loginSchema, req.body);
-    const user = findUserByIdentifier(db, body.identifier);
+    const user = await findUserByIdentifier(db, body.identifier);
     const now = Date.now();
 
     if (!user || user.locked_until > now) {
@@ -95,13 +95,14 @@ export function authRoutes(
     if (!ok) {
       const failed = user.failed_logins + 1;
       if (failed >= config.limits.maxFailedLogins) {
-        db.prepare("UPDATE users SET failed_logins = 0, locked_until = ? WHERE id = ?").run(
+        await db.run(
+          "UPDATE users SET failed_logins = 0, locked_until = ? WHERE id = ?",
           now + config.limits.lockMs,
           user.id
         );
-        audit(db, user.id, "user.locked", String(user.id));
+        await audit(db, user.id, "user.locked", String(user.id));
       } else {
-        db.prepare("UPDATE users SET failed_logins = ? WHERE id = ?").run(failed, user.id);
+        await db.run("UPDATE users SET failed_logins = ? WHERE id = ?", failed, user.id);
       }
       return sendError(res, 401, "invalid_credentials", LOGIN_FAILED);
     }
@@ -110,25 +111,25 @@ export function authRoutes(
       return sendError(res, 403, "account_disabled", "Tài khoản này đã bị khóa.");
     }
 
-    db.prepare("UPDATE users SET failed_logins = 0, locked_until = 0 WHERE id = ?").run(user.id);
+    await db.run("UPDATE users SET failed_logins = 0, locked_until = 0 WHERE id = ?", user.id);
 
     // Session fixation defence: never reuse a presented token, always mint a new one.
     const presented = res.locals.sessionToken as string | null;
-    if (presented) deleteSessionByToken(db, presented);
-    const { token, csrf } = createSession(db, user.id, config);
+    if (presented) await deleteSessionByToken(db, presented);
+    const { token, csrf } = await createSession(db, user.id, config);
     setSessionCookie(res, token, config);
-    audit(db, user.id, "user.login", String(user.id));
+    await audit(db, user.id, "user.login", String(user.id));
     res.json({ user: publicUser(user), csrfToken: csrf });
   });
 
-  router.post("/logout", requireAuth, (_req, res) => {
+  router.post("/logout", requireAuth, async (_req, res) => {
     const auth = getAuth(res)!;
-    db.prepare("DELETE FROM sessions WHERE id = ?").run(auth.session.id);
+    await db.run("DELETE FROM sessions WHERE id = ?", auth.session.id);
     clearSessionCookie(res, config);
     res.json({ ok: true });
   });
 
-  router.post("/profile", requireAuth, (req, res) => {
+  router.post("/profile", requireAuth, async (req, res) => {
     const auth = getAuth(res)!;
     const body = parseInput(profileUpdateSchema, req.body);
     const displayName = body.displayName !== undefined ? body.displayName : auth.user.display_name;
@@ -138,10 +139,15 @@ export function authRoutes(
         ? body.commissionStatus
         : auth.user.commission_status;
 
-    db.prepare(
-      "UPDATE users SET display_name = ?, bio = ?, social_url = ?, commission_status = ? WHERE id = ?"
-    ).run(displayName, body.bio, body.socialUrl, commissionStatus, auth.user.id);
-    audit(db, auth.user.id, "user.profile_update", String(auth.user.id));
+    await db.run(
+      "UPDATE users SET display_name = ?, bio = ?, social_url = ?, commission_status = ? WHERE id = ?",
+      displayName,
+      body.bio,
+      body.socialUrl,
+      commissionStatus,
+      auth.user.id
+    );
+    await audit(db, auth.user.id, "user.profile_update", String(auth.user.id));
     const updated = {
       ...auth.user,
       display_name: displayName,
@@ -168,12 +174,12 @@ export function authRoutes(
     if (policy) throw new ApiError(400, "validation", policy, { newPassword: policy });
 
     const hash = await hashPassword(body.newPassword);
-    db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hash, auth.user.id);
+    await db.run("UPDATE users SET password_hash = ? WHERE id = ?", hash, auth.user.id);
     // Rotate ALL sessions (including the current one) on credential change per OWASP guidelines.
-    deleteUserSessions(db, auth.user.id);
-    const { token, csrf } = createSession(db, auth.user.id, config);
+    await deleteUserSessions(db, auth.user.id);
+    const { token, csrf } = await createSession(db, auth.user.id, config);
     setSessionCookie(res, token, config);
-    audit(db, auth.user.id, "user.password_change", String(auth.user.id));
+    await audit(db, auth.user.id, "user.password_change", String(auth.user.id));
     res.json({ ok: true, csrfToken: csrf });
   });
 
