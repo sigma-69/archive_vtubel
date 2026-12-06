@@ -3,11 +3,11 @@ import { loadConfig, loadEnvFileIfPresent } from "./config.js";
 
 loadEnvFileIfPresent();
 const config = loadConfig();
-const { app, db, storage, close } = await createApp(config);
+const { app, db, storage, mailer, close } = await createApp(config);
 
 const server = app.listen(config.port, config.host, () => {
   console.log(
-    `[seal-artbook-api] http://${config.host}:${config.port} (${config.isProd ? "production" : "development"}, db=${db.kind}, storage=${storage.artworkProvider}/${storage.communityProvider})`
+    `[seal-artbook-api] http://${config.host}:${config.port} (${config.isProd ? "production" : "development"}, db=${db.kind}, storage=${storage.artworkProvider}/${storage.communityProvider}, mail=${mailer.driver})`
   );
 });
 // Slowloris-style connection hoarding defence.

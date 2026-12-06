@@ -8,6 +8,8 @@ export interface RateLimits {
   loginWindowMs: number;
   registerPerIp: number;
   registerWindowMs: number;
+  forgotPasswordPerIp: number;
+  forgotPasswordWindowMs: number;
   apiPerIp: number;
   apiWindowMs: number;
   uploadsPerUserPerHour: number;
@@ -15,6 +17,23 @@ export interface RateLimits {
   maxFailedLogins: number;
   lockMs: number;
   maxUploadBytes: number;
+}
+
+export type MailDriver = "smtp" | "resend" | "console";
+
+export interface SmtpConfig {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  pass: string;
+}
+
+export interface MailConfig {
+  driver: MailDriver;
+  from: string;
+  smtp: SmtpConfig | null;
+  resendApiKey: string | null;
 }
 
 export interface S3BucketConfig {
@@ -53,18 +72,24 @@ export interface AppConfig {
   /** Mutable on purpose: tests append the ephemeral origin after listen(). */
   allowedOrigins: string[];
   allowedHosts: string[];
+  /** Canonical frontend base URL used in password-reset links (never taken from request Host). */
+  publicAppUrl: string;
   clientDistDir: string | null;
   trustProxy: boolean;
   /** Idle session lifetime. Absolute lifetime is 4x this value. */
   sessionTtlMs: number;
+  /** Password reset token lifetime in ms (default 15 minutes). */
+  passwordResetTtlMs: number;
   limits: RateLimits;
   storage: StorageConfig;
+  mail: MailConfig;
 }
 
-export type ConfigOverrides = Partial<Omit<AppConfig, "limits" | "storage" | "database">> & {
+export type ConfigOverrides = Partial<Omit<AppConfig, "limits" | "storage" | "database" | "mail">> & {
   limits?: Partial<RateLimits>;
   storage?: Partial<StorageConfig>;
   database?: Partial<DatabaseConfig>;
+  mail?: Partial<MailConfig>;
 };
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -158,6 +183,8 @@ const DEFAULT_LIMITS: RateLimits = {
   loginWindowMs: 15 * 60 * 1000,
   registerPerIp: 10,
   registerWindowMs: 60 * 60 * 1000,
+  forgotPasswordPerIp: 5,
+  forgotPasswordWindowMs: 15 * 60 * 1000,
   apiPerIp: 600,
   apiWindowMs: 60 * 1000,
   uploadsPerUserPerHour: 20,
@@ -166,6 +193,42 @@ const DEFAULT_LIMITS: RateLimits = {
   lockMs: 15 * 60 * 1000,
   maxUploadBytes: 12 * 1024 * 1024,
 };
+
+function readMailConfig(): MailConfig {
+  const smtpUser = process.env.SMTP_USER?.trim() ?? "";
+  const smtpPass = process.env.SMTP_PASS?.trim() ?? "";
+  const smtpHost =
+    process.env.SMTP_HOST?.trim() || (smtpUser.toLowerCase().endsWith("@gmail.com") ? "smtp.gmail.com" : "");
+  const smtpPort = Number(process.env.SMTP_PORT ?? 465);
+  const smtpSecure =
+    process.env.SMTP_SECURE !== undefined
+      ? process.env.SMTP_SECURE !== "0" && process.env.SMTP_SECURE.toLowerCase() !== "false"
+      : smtpPort === 465;
+
+  const smtp: SmtpConfig | null =
+    smtpHost && smtpUser && smtpPass
+      ? { host: smtpHost, port: Number.isFinite(smtpPort) ? smtpPort : 465, secure: smtpSecure, user: smtpUser, pass: smtpPass }
+      : null;
+
+  const resendApiKey = process.env.RESEND_API_KEY?.trim() || null;
+  const rawDriver = process.env.MAIL_DRIVER?.trim().toLowerCase();
+  let driver: MailDriver;
+  if (rawDriver === "smtp" || rawDriver === "resend" || rawDriver === "console") {
+    driver = rawDriver;
+  } else if (smtp) {
+    driver = "smtp";
+  } else if (resendApiKey) {
+    driver = "resend";
+  } else {
+    driver = "console";
+  }
+
+  const from =
+    process.env.MAIL_FROM?.trim() ||
+    (smtpUser ? `Project Hải Cẩu <${smtpUser}>` : "Project Hải Cẩu <no-reply@archive-vtubel.local>");
+
+  return { driver, from, smtp, resendApiKey };
+}
 
 export function loadConfig(overrides: ConfigOverrides = {}): AppConfig {
   const isProd = overrides.isProd ?? process.env.NODE_ENV === "production";
@@ -228,6 +291,14 @@ export function loadConfig(overrides: ConfigOverrides = {}): AppConfig {
     authToken: overrides.database?.authToken !== undefined ? overrides.database.authToken : envDbToken,
   };
 
+  const defaultMail = readMailConfig();
+  const publicAppUrl = (
+    overrides.publicAppUrl ??
+    process.env.PUBLIC_APP_URL?.trim() ??
+    allowedOrigins[0] ??
+    "http://localhost:5173"
+  ).replace(/\/+$/, "");
+
   return {
     dataDir,
     mediaDir,
@@ -237,14 +308,20 @@ export function loadConfig(overrides: ConfigOverrides = {}): AppConfig {
     host: overrides.host ?? process.env.HOST ?? "127.0.0.1",
     allowedOrigins,
     allowedHosts,
+    publicAppUrl,
     clientDistDir,
     trustProxy: overrides.trustProxy ?? process.env.TRUST_PROXY === "1",
     sessionTtlMs: overrides.sessionTtlMs ?? 7 * 24 * 60 * 60 * 1000,
+    passwordResetTtlMs: overrides.passwordResetTtlMs ?? 15 * 60 * 1000,
     limits: { ...DEFAULT_LIMITS, maxUploadBytes, ...overrides.limits },
     storage: {
       ...defaultStorage,
       ...overrides.storage,
       softCapBytes: { ...defaultSoftCap, ...overrides.storage?.softCapBytes },
+    },
+    mail: {
+      ...defaultMail,
+      ...overrides.mail,
     },
   };
 }

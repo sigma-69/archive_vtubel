@@ -1930,3 +1930,219 @@ describe("O. 3-Tier Archival Image Quality & Multi-Provider Storage Routing", ()
     assert.equal(srv.db.kind, "local");
   });
 });
+
+// =============================================================================================
+describe("P. Password Reset (OWASP), Security Alerts, Email Change, Sessions & Avatar", () => {
+  it("forgot-password prevents account enumeration, hashes single-use tokens, revokes sessions, and unlocks accounts", async () => {
+    const userClient = new Client(srv);
+    const otherDevice = new Client(srv);
+    assert.equal((await userClient.register("reset_seal", "reset_seal@example.com", STRONG)).status, 201);
+    assert.equal((await otherDevice.login("reset_seal", STRONG)).status, 200);
+
+    // Lock the account to verify legitimate reset clears lockout
+    await srv.db.run(
+      "UPDATE users SET failed_logins = 5, locked_until = ? WHERE username = 'reset_seal'",
+      Date.now() + 600_000
+    );
+
+    const beforeEmails = srv.sentEmails.length;
+    const unknownRes = await new Client(srv).post("/api/auth/forgot-password", {
+      email: "nobody_really@example.com",
+    });
+    const knownRes = await new Client(srv).post("/api/auth/forgot-password", {
+      email: "RESET_SEAL@EXAMPLE.COM",
+    });
+
+    assert.equal(unknownRes.status, 200);
+    assert.equal(knownRes.status, 200);
+    assert.deepEqual(unknownRes.body, knownRes.body, "anti-enumeration: identical body");
+
+    // Only the real active user received a reset email, using canonical publicAppUrl
+    const newEmails = srv.sentEmails.slice(beforeEmails);
+    assert.equal(newEmails.length, 1);
+    assert.equal(newEmails[0].kind, "reset");
+    assert.equal(newEmails[0].to, "reset_seal@example.com");
+    assert.ok(newEmails[0].resetUrl?.startsWith("https://archive.example.test/reset-password?token="));
+
+    const token = new URL(newEmails[0].resetUrl!).searchParams.get("token")!;
+    assert.ok(token.length >= 40);
+
+    // Raw token is never stored in DB (only SHA-256 hash)
+    assert.equal(await srv.db.get("SELECT 1 FROM password_reset_tokens WHERE id = ?", token), undefined);
+
+    // 60s per-user cooldown suppresses duplicate email spam while returning same 200
+    const cooldownRes = await new Client(srv).post("/api/auth/forgot-password", {
+      email: "reset_seal@example.com",
+    });
+    assert.equal(cooldownRes.status, 200);
+    assert.equal(srv.sentEmails.length, beforeEmails + 1);
+
+    // Pre-check endpoint reports valid for real token, false for forged token
+    assert.equal(
+      (await new Client(srv).get(`/api/auth/reset-password/verify?token=${encodeURIComponent(token)}`)).body.valid,
+      true
+    );
+    assert.equal(
+      (await new Client(srv).get("/api/auth/reset-password/verify?token=invalid_token_value_1234567890")).body.valid,
+      false
+    );
+
+    // Rejects reusing the current password or weak passwords
+    assert.equal(
+      (await new Client(srv).post("/api/auth/reset-password", { token, newPassword: STRONG })).status,
+      400
+    );
+    assert.equal(
+      (await new Client(srv).post("/api/auth/reset-password", { token, newPassword: "short" })).status,
+      400
+    );
+
+    // Complete password reset
+    const freshPass = "N3w-Archival-Seal-2026!";
+    const resetRes = await new Client(srv).post("/api/auth/reset-password", {
+      token,
+      newPassword: freshPass,
+    });
+    assert.equal(resetRes.status, 200);
+
+    // Single-use token: replay fails immediately & verify returns false
+    assert.equal(
+      (await new Client(srv).post("/api/auth/reset-password", { token, newPassword: "Another-Str0ng-2026!" })).status,
+      400
+    );
+    assert.equal(
+      (await new Client(srv).get(`/api/auth/reset-password/verify?token=${encodeURIComponent(token)}`)).body.valid,
+      false
+    );
+
+    // All existing sessions were revoked, old password fails, new password succeeds (lockout cleared)
+    assert.equal((await userClient.get("/api/me/artworks")).status, 401);
+    assert.equal((await otherDevice.get("/api/me/artworks")).status, 401);
+    assert.equal((await new Client(srv).login("reset_seal", STRONG)).status, 401);
+    assert.equal((await new Client(srv).login("reset_seal", freshPass)).status, 200);
+
+    // Security alert email was sent after reset
+    const lastMail = srv.sentEmails[srv.sentEmails.length - 1];
+    assert.equal(lastMail.kind, "password_changed");
+    assert.equal(lastMail.to, "reset_seal@example.com");
+  });
+
+  it("forgot-password rejects expired tokens and enforces dedicated IP rate limiting", async () => {
+    const s = await startServer({ forgotPasswordPerIp: 2 }, true, { passwordResetTtlMs: 1 });
+    try {
+      const u = new Client(s);
+      await u.register("exp_user", "exp_user@example.com", STRONG);
+      assert.equal((await new Client(s).post("/api/auth/forgot-password", { email: "exp_user@example.com" })).status, 200);
+      const resetMail = s.sentEmails.find((m) => m.kind === "reset")!;
+      const token = new URL(resetMail.resetUrl!).searchParams.get("token")!;
+
+      await new Promise((r) => setTimeout(r, 15));
+      assert.equal(
+        (await new Client(s).post("/api/auth/reset-password", { token, newPassword: "Fresh-Pass-2026!" })).status,
+        400
+      );
+
+      // 2nd request within limit -> 200, 3rd -> 429 with Retry-After
+      assert.equal((await new Client(s).post("/api/auth/forgot-password", { email: "x@example.com" })).status, 200);
+      const blocked = await new Client(s).post("/api/auth/forgot-password", { email: "y@example.com" });
+      assert.equal(blocked.status, 429);
+      assert.ok(blocked.headers.get("retry-after"));
+    } finally {
+      await s.close();
+    }
+  });
+
+  it("change-password rejects same password, change-email requires password & notifies old email, and logout-all keeps current session", async () => {
+    const dev1 = new Client(srv);
+    const dev2 = new Client(srv);
+    assert.equal((await dev1.register("sec_profile", "sec_old@example.com", STRONG)).status, 201);
+    assert.equal((await dev2.login("sec_profile", STRONG)).status, 200);
+
+    // Active sessions report 2; logout-all kills dev2 while keeping dev1 alive
+    const sessBefore = await dev1.get("/api/auth/sessions");
+    assert.equal(sessBefore.status, 200);
+    assert.equal(sessBefore.body.activeCount, 2);
+
+    const logoutAll = await dev1.post("/api/auth/logout-all", {});
+    assert.equal(logoutAll.status, 200);
+    assert.equal(logoutAll.body.revokedCount, 1);
+    assert.equal((await dev2.get("/api/me/artworks")).status, 401);
+    assert.equal((await dev1.get("/api/me/artworks")).status, 200);
+
+    // Same password rejected on change-password
+    assert.equal(
+      (await dev1.post("/api/auth/change-password", { currentPassword: STRONG, newPassword: STRONG })).status,
+      400
+    );
+
+    // Email change requires valid password & refuses duplicate email; sends notice to old email
+    assert.equal(
+      (await dev1.post("/api/auth/email", { currentPassword: "WrongPassword123!", newEmail: "sec_new@example.com" })).status,
+      400
+    );
+    assert.equal(
+      (await dev1.post("/api/auth/email", { currentPassword: STRONG, newEmail: "alice@example.com" })).status,
+      409
+    );
+
+    const mailCountBefore = srv.sentEmails.length;
+    const emailRes = await dev1.post("/api/auth/email", {
+      currentPassword: STRONG,
+      newEmail: "sec_new@example.com",
+    });
+    assert.equal(emailRes.status, 200);
+    assert.equal(emailRes.body.user.email, "sec_new@example.com");
+
+    const notice = srv.sentEmails[mailCountBefore];
+    assert.equal(notice.kind, "email_changed");
+    assert.equal(notice.to, "sec_old@example.com");
+  });
+
+  it("avatar upload strips EXIF, re-encodes to 256x256 WebP, streams hardened media, and cleans up on removal", async () => {
+    const c = new Client(srv);
+    assert.equal((await c.register("avatar_seal", "avatar_seal@example.com", STRONG)).status, 201);
+
+    // Rejects SVG upload
+    const badForm = new FormData();
+    badForm.append(
+      "avatar",
+      new Blob([Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')], {
+        type: "image/svg+xml",
+      }),
+      "bad.svg"
+    );
+    assert.equal((await c.request("POST", "/api/auth/avatar", { form: badForm })).status, 400);
+
+    // Upload real JPEG with EXIF -> becomes 256x256 WebP without EXIF
+    const secret = "AVATAR_EXIF_SECRET_42";
+    const jpeg = await sharp({ create: { width: 400, height: 300, channels: 3, background: "#4b8fc2" } })
+      .jpeg()
+      .withExif({ IFD0: { Artist: secret } })
+      .toBuffer();
+
+    const okForm = new FormData();
+    okForm.append("avatar", new Blob([new Uint8Array(jpeg)], { type: "image/jpeg" }), "me.jpg");
+    const up = await c.request("POST", "/api/auth/avatar", { form: okForm });
+    assert.equal(up.status, 200, up.text);
+    const avatarUrl: string = up.body.user.avatarUrl;
+    assert.match(avatarUrl, /^\/media\/avatar\/avatar_seal\?v=[a-f0-9]{8}$/);
+
+    // Fetch avatar publicly -> 256x256 WebP, no EXIF, immutable cache
+    const res = await fetch(srv.base + avatarUrl);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("content-type"), "image/webp");
+    assert.match(res.headers.get("cache-control") ?? "", /immutable/);
+    const buf = Buffer.from(await res.arrayBuffer());
+    assert.ok(!buf.includes(secret));
+    const meta = await sharp(buf).metadata();
+    assert.equal(meta.format, "webp");
+    assert.equal(meta.width, 256);
+    assert.equal(meta.height, 256);
+
+    // Delete avatar -> returns null avatarUrl and 404 on media route
+    const del = await c.del("/api/auth/avatar");
+    assert.equal(del.status, 200);
+    assert.equal(del.body.user.avatarUrl, null);
+    assert.equal((await new Client(srv).get("/media/avatar/avatar_seal")).status, 404);
+  });
+});

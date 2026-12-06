@@ -4,7 +4,7 @@ import { getAuth, sendError } from "../middleware.js";
 import { getArtwork, getCommunityPost } from "../services.js";
 import type { MediaStorage, MediaVariant } from "../storage.js";
 import type { StorageProvider } from "../types.js";
-import { ARTWORK_ID } from "../validators.js";
+import { ARTWORK_ID, usernameSchema } from "../validators.js";
 
 function safeDownloadFilename(title: string, id: string): string {
   const ascii = title
@@ -58,6 +58,38 @@ async function streamHardenedWebp(
 
 export function mediaRoutes(db: Db, storage: MediaStorage): Router {
   const router = Router();
+
+  router.get("/avatar/:username", async (req, res) => {
+    const rawUsername = String(req.params.username ?? "");
+    const notFound = () => sendError(res, 404, "not_found", "Không tìm thấy ảnh đại diện.");
+    if (!usernameSchema.safeParse(rawUsername).success) return notFound();
+
+    const row = await db.get<{ avatar_key: string | null; avatar_provider: StorageProvider }>(
+      "SELECT avatar_key, avatar_provider FROM users WHERE username = ? COLLATE NOCASE AND status = 'active'",
+      rawUsername
+    );
+    if (!row?.avatar_key) return notFound();
+
+    const opened = await storage.openStream(row.avatar_provider, row.avatar_key, "full");
+    if (!opened) return notFound();
+
+    const versioned = typeof req.query.v === "string" && req.query.v === row.avatar_key.slice(0, 8);
+    res.setHeader("Content-Type", "image/webp");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+    res.setHeader(
+      "Cache-Control",
+      versioned ? "public, max-age=31536000, immutable" : "public, max-age=300"
+    );
+    if (opened.contentLength !== undefined) {
+      res.setHeader("Content-Length", String(opened.contentLength));
+    }
+    opened.stream.on("error", () => {
+      if (!res.headersSent) notFound();
+      else res.end();
+    });
+    opened.stream.pipe(res);
+  });
 
   router.get("/community/:id/:variant", async (req, res) => {
     const id = String(req.params.id);

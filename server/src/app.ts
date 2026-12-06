@@ -4,6 +4,7 @@ import express from "express";
 import helmet from "helmet";
 import type { AppConfig } from "./config.js";
 import { openDb } from "./db.js";
+import { createMailer, type Mailer } from "./mailer.js";
 import {
   authenticate,
   createErrorHandler,
@@ -28,11 +29,14 @@ import type { StorageProvider } from "./types.js";
 
 export interface CreateAppOptions {
   storageDrivers?: Partial<Record<StorageProvider, StorageDriver>>;
+  mailer?: Mailer;
+  quietConsoleMail?: boolean;
 }
 
 export async function createApp(config: AppConfig, opts: CreateAppOptions = {}) {
   const db = await openDb(config);
   const storage = new MediaStorage(config, opts.storageDrivers);
+  const mailer = opts.mailer ?? createMailer(config, { quietConsole: opts.quietConsoleMail });
   await purgeExpiredSessions(db, config);
   const purgeTimer = setInterval(() => {
     purgeExpiredSessions(db, config).catch(() => undefined);
@@ -90,7 +94,7 @@ export async function createApp(config: AppConfig, opts: CreateAppOptions = {}) 
       maxPendingPerUser: s.maxPendingPerUser ?? config.limits.maxPendingPerUser,
     });
   });
-  app.use("/api/auth", authRoutes(db, config, limiters));
+  app.use("/api/auth", authRoutes(db, config, limiters, storage, mailer));
   app.use("/api/artworks", artworkRoutes(db, config, storage));
   app.use("/api/artists", artistRoutes(db));
   app.use("/api/community", communityRoutes(db, config, storage));
@@ -117,6 +121,7 @@ export async function createApp(config: AppConfig, opts: CreateAppOptions = {}) 
     db,
     config,
     storage,
+    mailer,
     close() {
       clearInterval(purgeTimer);
       db.close();

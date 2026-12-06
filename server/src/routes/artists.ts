@@ -1,7 +1,7 @@
 import { Router } from "express";
 import type { Db } from "../db.js";
 import { getAuth, sendError } from "../middleware.js";
-import { escapeLike, listArtworks, parseInput, toArtworkDto } from "../services.js";
+import { buildAvatarUrl, escapeLike, listArtworks, parseInput, toArtworkDto } from "../services.js";
 import type { CommissionStatus, Role, UserRow } from "../types.js";
 import { artistDirectoryQuerySchema, listQuerySchema, usernameSchema } from "../validators.js";
 
@@ -14,6 +14,7 @@ interface ArtistDirectoryRow {
   commission_status: CommissionStatus;
   bio: string;
   social_url: string;
+  avatar_key: string | null;
   created_at: number;
   artwork_count: number;
   total_likes: number;
@@ -55,6 +56,7 @@ export function artistRoutes(db: Db): Router {
          u.commission_status,
          u.bio,
          u.social_url,
+         u.avatar_key,
          u.created_at,
          (SELECT COUNT(*) FROM artworks a WHERE a.user_id = u.id AND a.status = 'approved') AS artwork_count,
          (SELECT COUNT(*)
@@ -82,6 +84,7 @@ export function artistRoutes(db: Db): Router {
         commissionStatus: r.commission_status,
         bio: r.bio,
         socialUrl: r.social_url,
+        avatarUrl: buildAvatarUrl(r.username, r.avatar_key),
         joinedAt: r.created_at,
         artworkCount: Number(r.artwork_count ?? 0),
         totalLikes: Number(r.total_likes ?? 0),
@@ -141,6 +144,7 @@ export function artistRoutes(db: Db): Router {
         commissionStatus: user.commission_status,
         bio: user.bio,
         socialUrl: user.social_url,
+        avatarUrl: buildAvatarUrl(user.username, user.avatar_key),
         joinedAt: user.created_at,
         artworkCount: Number(stats?.artwork_count ?? 0),
         totalLikes: Number(stats?.total_likes ?? 0),

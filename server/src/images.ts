@@ -151,3 +151,43 @@ async function decodeAndReencode(
     throw INVALID();
   }
 }
+
+/**
+ * Re-encodes a profile avatar into a square 256x256 sRGB WebP image with EXIF stripped.
+ */
+export async function processAvatar(input: Buffer): Promise<{ data: Buffer; bytes: number }> {
+  await acquire();
+  const options = { limitInputPixels: MAX_INPUT_PIXELS, failOn: "error" as const };
+  try {
+    const meta = await sharp(input, options).metadata();
+    if (!meta.format || !ALLOWED_FORMATS.has(meta.format)) throw INVALID();
+    if (!meta.width || !meta.height) throw INVALID();
+    if (meta.width < 32 || meta.height < 32) {
+      throw new ApiError(400, "invalid_image", "Ảnh đại diện quá nhỏ (tối thiểu 32×32 pixel).");
+    }
+    if (meta.width * meta.height > MAX_INPUT_PIXELS) {
+      throw new ApiError(400, "invalid_image", "Độ phân giải ảnh quá lớn (tối đa 40 megapixel).");
+    }
+    if ((meta.pages ?? 1) > 1) {
+      throw new ApiError(
+        400,
+        "invalid_image",
+        "Không hỗ trợ ảnh động làm ảnh đại diện. Vui lòng chọn ảnh tĩnh JPG, PNG hoặc WebP."
+      );
+    }
+
+    const data = await sharp(input, options)
+      .rotate()
+      .toColorspace("srgb")
+      .resize({ width: 256, height: 256, fit: "cover", position: "centre" })
+      .webp({ quality: 88, smartSubsample: true, effort: 4 })
+      .toBuffer();
+
+    return { data, bytes: data.length };
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw INVALID();
+  } finally {
+    release();
+  }
+}

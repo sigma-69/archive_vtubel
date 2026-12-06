@@ -8,10 +8,12 @@ import { ArtistProfilePage } from "@/pages/ArtistProfilePage";
 import { ArtistsDirectoryPage } from "@/pages/ArtistsDirectoryPage";
 import { ArtworkDetailPage } from "@/pages/ArtworkDetailPage";
 import { CommunityPage } from "@/pages/CommunityPage";
+import { ForgotPasswordPage } from "@/pages/ForgotPasswordPage";
 import { GalleryPage } from "@/pages/GalleryPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { MyArtworksPage } from "@/pages/MyArtworksPage";
 import { RegisterPage } from "@/pages/RegisterPage";
+import { ResetPasswordPage } from "@/pages/ResetPasswordPage";
 import { UploadPage } from "@/pages/UploadPage";
 import { WelcomePage } from "@/pages/WelcomePage";
 
@@ -29,6 +31,8 @@ export default function App() {
             <Route path="/artist/:username" element={<ArtistProfilePage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route
               path="/upload"
               element={

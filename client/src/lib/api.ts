@@ -19,6 +19,7 @@ export interface ApiUser {
   commissionStatus: CommissionStatus;
   bio: string;
   socialUrl: string;
+  avatarUrl?: string | null;
   createdAt: number;
 }
 
@@ -38,6 +39,7 @@ export interface ApiArtwork {
   uploaderRole?: UserRole;
   uploaderIsArtist?: boolean;
   uploaderVerified?: boolean;
+  uploaderAvatarUrl?: string | null;
   createdAt: number;
   likeCount: number;
   liked: boolean;
@@ -72,6 +74,7 @@ export interface PublicArtist {
   commissionStatus: CommissionStatus;
   bio: string;
   socialUrl: string;
+  avatarUrl?: string | null;
   joinedAt: number;
   artworkCount: number;
   totalLikes: number;
@@ -119,6 +122,7 @@ export interface ApiCommunityPost {
     role: UserRole;
     isArtist: boolean;
     verified: boolean;
+    avatarUrl?: string | null;
   };
   hasImage: boolean;
   imageWidth: number;

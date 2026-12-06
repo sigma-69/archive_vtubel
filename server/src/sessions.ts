@@ -93,12 +93,17 @@ export async function deleteUserSessions(
   db: Db,
   userId: number,
   exceptSessionId?: string
-): Promise<void> {
+): Promise<number> {
   if (exceptSessionId) {
-    await db.run("DELETE FROM sessions WHERE user_id = ? AND id <> ?", userId, exceptSessionId);
-  } else {
-    await db.run("DELETE FROM sessions WHERE user_id = ?", userId);
+    const res = await db.run(
+      "DELETE FROM sessions WHERE user_id = ? AND id <> ?",
+      userId,
+      exceptSessionId
+    );
+    return res.changes;
   }
+  const res = await db.run("DELETE FROM sessions WHERE user_id = ?", userId);
+  return res.changes;
 }
 
 export async function purgeExpiredSessions(db: Db, config: AppConfig): Promise<void> {
@@ -108,6 +113,7 @@ export async function purgeExpiredSessions(db: Db, config: AppConfig): Promise<v
     now,
     now - config.sessionTtlMs
   );
+  await db.run("DELETE FROM password_reset_tokens WHERE expires_at < ? OR used_at IS NOT NULL", now);
 }
 
 export async function lookupSession(

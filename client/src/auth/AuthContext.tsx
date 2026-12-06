@@ -37,6 +37,9 @@ interface AuthValue {
   logout: () => Promise<void>;
   refreshMe: () => Promise<ApiUser | null>;
   updateProfile: (patch: ProfilePatch) => Promise<ApiUser>;
+  updateEmail: (currentPassword: string, newEmail: string) => Promise<ApiUser>;
+  uploadAvatar: (file: File) => Promise<ApiUser>;
+  removeAvatar: () => Promise<ApiUser>;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -100,6 +103,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.user;
   }, []);
 
+  const updateEmail = useCallback(async (currentPassword: string, newEmail: string) => {
+    const res = await api.post<{ user: ApiUser }>("/api/auth/email", {
+      currentPassword,
+      newEmail,
+    });
+    setUser(res.user);
+    return res.user;
+  }, []);
+
+  const uploadAvatar = useCallback(async (file: File) => {
+    const form = new FormData();
+    form.append("avatar", file);
+    const res = await api.upload<{ user: ApiUser }>("/api/auth/avatar", form);
+    setUser(res.user);
+    return res.user;
+  }, []);
+
+  const removeAvatar = useCallback(async () => {
+    const res = await api.del<{ user: ApiUser }>("/api/auth/avatar");
+    setUser(res.user);
+    return res.user;
+  }, []);
+
   const value = useMemo<AuthValue>(() => {
     const role = user?.role;
     const isSuperAdmin = role === "superadmin";
@@ -124,8 +150,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logout,
       refreshMe,
       updateProfile,
+      updateEmail,
+      uploadAvatar,
+      removeAvatar,
     };
-  }, [status, user, login, register, logout, refreshMe, updateProfile]);
+  }, [
+    status,
+    user,
+    login,
+    register,
+    logout,
+    refreshMe,
+    updateProfile,
+    updateEmail,
+    uploadAvatar,
+    removeAvatar,
+  ]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

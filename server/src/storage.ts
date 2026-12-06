@@ -308,6 +308,11 @@ export class MediaStorage {
     return driver.getBuffer(mediaObjectKey(fileKey, variant));
   }
 
+  async putSingle(provider: StorageProvider, fileKey: string, body: Buffer): Promise<void> {
+    const driver = this.requireDriver(provider);
+    await driver.put(mediaObjectKey(fileKey, "full"), body, "image/webp");
+  }
+
   async deleteMedia(provider: StorageProvider, fileKey: string): Promise<void> {
     const driver = this.drivers.get(provider);
     if (!driver) return;
@@ -316,6 +321,12 @@ export class MediaStorage {
       mediaObjectKey(fileKey, "thumb"),
       mediaObjectKey(fileKey, "original"),
     ]);
+  }
+
+  async deleteSingle(provider: StorageProvider, fileKey: string): Promise<void> {
+    const driver = this.drivers.get(provider);
+    if (!driver) return;
+    await driver.delete([mediaObjectKey(fileKey, "full")]);
   }
 
   async healthCheckAll(): Promise<Record<string, { ok: boolean; detail: string }>> {

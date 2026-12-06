@@ -43,9 +43,19 @@ export interface UserRow {
   status: UserStatus;
   bio: string;
   social_url: string;
+  avatar_key: string | null;
+  avatar_provider: StorageProvider;
   failed_logins: number;
   locked_until: number;
   created_at: number;
+}
+
+export interface PasswordResetTokenRow {
+  id: string;
+  user_id: number;
+  created_at: number;
+  expires_at: number;
+  used_at: number | null;
 }
 
 export interface SessionRow {
@@ -86,6 +96,7 @@ export type ArtworkListRow = ArtworkRow & {
   uploader_role: Role;
   uploader_is_artist: number;
   uploader_verified: number;
+  uploader_avatar_key: string | null;
   like_count: number;
   viewer_liked: number;
 };
@@ -141,6 +152,7 @@ export type CommunityPostListRow = CommunityPostRow & {
   author_role: Role;
   author_is_artist: number;
   author_verified: number;
+  author_avatar_key: string | null;
   like_count: number;
   viewer_liked: number;
 };

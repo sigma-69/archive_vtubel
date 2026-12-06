@@ -11,7 +11,8 @@
     "admin:create": "tsx src/scripts/admin.ts create",
     "admin:reset": "tsx src/scripts/admin.ts reset",
     "storage:status": "tsx src/scripts/storage.ts status",
-    "storage:migrate": "tsx src/scripts/storage.ts migrate"
+    "storage:migrate": "tsx src/scripts/storage.ts migrate",
+    "mail:test": "tsx src/scripts/mail.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1179.0",
@@ -20,6 +21,7 @@
     "express-rate-limit": "^8.7.5",
     "helmet": "^8.3.0",
     "multer": "^2.5.0",
+    "nodemailer": "^10.6.2",
     "sharp": "^0.35.5",
     "zod": "^4.6.7"
   },
@@ -27,6 +29,7 @@
     "@types/express": "^5.0.0",
     "@types/multer": "^2.3.0",
     "@types/node": "^22.10.0",
+    "@types/nodemailer": "^8.0.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   }

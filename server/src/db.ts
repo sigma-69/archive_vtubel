@@ -135,6 +135,8 @@ CREATE TABLE IF NOT EXISTS users (
   status            TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','banned')),
   bio               TEXT NOT NULL DEFAULT '',
   social_url        TEXT NOT NULL DEFAULT '',
+  avatar_key        TEXT,
+  avatar_provider   TEXT NOT NULL DEFAULT 'local' CHECK (avatar_provider IN ('local','r2','b2')),
   failed_logins     INTEGER NOT NULL DEFAULT 0,
   locked_until      INTEGER NOT NULL DEFAULT 0,
   created_at        INTEGER NOT NULL
@@ -152,6 +154,15 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
+  id         TEXT PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at    INTEGER
+);
+CREATE INDEX IF NOT EXISTS password_reset_user ON password_reset_tokens(user_id, created_at);
 
 CREATE TABLE IF NOT EXISTS artworks (
   id            TEXT PRIMARY KEY,
@@ -426,6 +437,8 @@ export async function openDb(target: string | AppConfig): Promise<Db> {
     ["verified", "INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0,1))"],
     ["display_name", "TEXT NOT NULL DEFAULT ''"],
     ["commission_status", "TEXT NOT NULL DEFAULT 'closed' CHECK (commission_status IN ('open','closed'))"],
+    ["avatar_key", "TEXT"],
+    ["avatar_provider", "TEXT NOT NULL DEFAULT 'local' CHECK (avatar_provider IN ('local','r2','b2'))"],
   ]);
   await ensureColumns(db, "artworks", [
     ["album", "TEXT NOT NULL DEFAULT '' CHECK (album IN ('','anniversary','offline','milestone'))"],

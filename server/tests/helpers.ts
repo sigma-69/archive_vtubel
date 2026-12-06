@@ -8,9 +8,15 @@ import zlib from "node:zlib";
 import { createApp } from "../src/app.js";
 import { loadConfig, type RateLimits, type StorageConfig } from "../src/config.js";
 import type { Db } from "../src/db.js";
+import type { EmailMessage, Mailer } from "../src/mailer.js";
 import { createUser } from "../src/services.js";
 import type { StorageDriver } from "../src/storage.js";
 import type { StorageProvider } from "../src/types.js";
+
+export interface RecordedEmail extends EmailMessage {
+  kind: "reset" | "password_changed" | "email_changed" | "raw";
+  resetUrl?: string;
+}
 
 export interface TestServer {
   base: string;
@@ -19,6 +25,7 @@ export interface TestServer {
   port: number;
   db: Db;
   dataDir: string;
+  sentEmails: RecordedEmail[];
   close(): Promise<void>;
 }
 
@@ -26,8 +33,49 @@ const HIGH: Partial<RateLimits> = {
   apiPerIp: 1_000_000,
   loginPerIp: 1_000_000,
   registerPerIp: 1_000_000,
+  forgotPasswordPerIp: 1_000_000,
   uploadsPerUserPerHour: 1_000_000,
 };
+
+function createTestMailer(sentEmails: RecordedEmail[]): Mailer {
+  return {
+    driver: "console",
+    async send(msg) {
+      sentEmails.push({ ...msg, kind: "raw" });
+    },
+    async sendPasswordReset(input) {
+      sentEmails.push({
+        kind: "reset",
+        to: input.to,
+        subject: "Password Reset",
+        text: input.resetUrl,
+        html: input.resetUrl,
+        resetUrl: input.resetUrl,
+      });
+    },
+    async sendPasswordChangedNotice(input) {
+      sentEmails.push({
+        kind: "password_changed",
+        to: input.to,
+        subject: `Password Changed (${input.method})`,
+        text: input.username,
+        html: input.username,
+      });
+    },
+    async sendEmailChangedNotice(input) {
+      sentEmails.push({
+        kind: "email_changed",
+        to: input.oldEmail,
+        subject: "Email Changed",
+        text: input.newEmail,
+        html: input.newEmail,
+      });
+    },
+    async verifyConnection() {
+      return { ok: true, detail: "in-memory test mailer" };
+    },
+  };
+}
 
 export async function startServer(
   limits: Partial<RateLimits> = {},
@@ -36,12 +84,17 @@ export async function startServer(
     isProd?: boolean;
     storage?: Partial<StorageConfig>;
     storageDrivers?: Partial<Record<StorageProvider, StorageDriver>>;
+    passwordResetTtlMs?: number;
   } = {}
 ): Promise<TestServer> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "seal-sec-"));
+  const sentEmails: RecordedEmail[] = [];
   const config = loadConfig({
     dataDir,
     database: { url: null, authToken: null },
+    mail: { driver: "console", smtp: null, resendApiKey: null },
+    publicAppUrl: "https://archive.example.test",
+    passwordResetTtlMs: extra.passwordResetTtlMs,
     isProd: extra.isProd,
     allowedOrigins: [],
     allowedHosts: [],
@@ -49,7 +102,10 @@ export async function startServer(
     limits: { ...(useHighDefaults ? HIGH : {}), ...limits },
     storage: extra.storage,
   });
-  const ctx = await createApp(config, { storageDrivers: extra.storageDrivers });
+  const ctx = await createApp(config, {
+    storageDrivers: extra.storageDrivers,
+    mailer: createTestMailer(sentEmails),
+  });
   const server = http.createServer(ctx.app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.address() as AddressInfo).port;
@@ -64,6 +120,7 @@ export async function startServer(
     port,
     db: ctx.db,
     dataDir,
+    sentEmails,
     async close() {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));

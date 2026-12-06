@@ -23,7 +23,7 @@ export function AuthShell({
   children,
   footer,
 }: {
-  mode: "login" | "register";
+  mode: "login" | "register" | "recovery";
   nextQuery?: string;
   title: string;
   subtitle: string;
@@ -212,30 +212,32 @@ export function AuthShell({
             }
             className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-[0_24px_60px_-28px_rgba(24,62,98,0.16)] sm:p-8"
           >
-            <div className="mb-5 grid grid-cols-2 rounded-lg bg-[#eef4fa] p-1">
-              <Link
-                to={`/login${nextQuery}`}
-                className={cn(
-                  "rounded-md py-1.5 text-center text-xs font-medium transition-all",
-                  mode === "login"
-                    ? "bg-white text-[var(--foreground)] shadow-xs"
-                    : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                )}
-              >
-                <GooeyBlurText text={t.auth.tabLogin} variant="ui" align="center" />
-              </Link>
-              <Link
-                to={`/register${nextQuery}`}
-                className={cn(
-                  "rounded-md py-1.5 text-center text-xs font-medium transition-all",
-                  mode === "register"
-                    ? "bg-white text-[var(--foreground)] shadow-xs"
-                    : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                )}
-              >
-                <GooeyBlurText text={t.auth.tabRegister} variant="ui" align="center" />
-              </Link>
-            </div>
+            {mode !== "recovery" && (
+              <div className="mb-5 grid grid-cols-2 rounded-lg bg-[#eef4fa] p-1">
+                <Link
+                  to={`/login${nextQuery}`}
+                  className={cn(
+                    "rounded-md py-1.5 text-center text-xs font-medium transition-all",
+                    mode === "login"
+                      ? "bg-white text-[var(--foreground)] shadow-xs"
+                      : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  )}
+                >
+                  <GooeyBlurText text={t.auth.tabLogin} variant="ui" align="center" />
+                </Link>
+                <Link
+                  to={`/register${nextQuery}`}
+                  className={cn(
+                    "rounded-md py-1.5 text-center text-xs font-medium transition-all",
+                    mode === "register"
+                      ? "bg-white text-[var(--foreground)] shadow-xs"
+                      : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  )}
+                >
+                  <GooeyBlurText text={t.auth.tabRegister} variant="ui" align="center" />
+                </Link>
+              </div>
+            )}
 
             <GooeyBlurText
               as="h1"

@@ -4,6 +4,7 @@ import { ArrowUpRight, BadgeCheck, Heart, Image as ImageIcon, Palette, Search } 
 import { useAuth } from "@/auth/AuthContext";
 import { RoleBadge } from "@/components/RoleBadge";
 import { SiteHeader } from "@/components/SiteHeader";
+import { UserAvatar } from "@/components/UserAvatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GooeyBlurText } from "@/components/ui/GooeyBlurText";
@@ -180,9 +181,11 @@ export function ArtistsDirectoryPage() {
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--primary)] font-serif-editorial text-xl font-semibold uppercase text-[var(--primary-foreground)]">
-                        {(artist.displayName || artist.username).slice(0, 1)}
-                      </span>
+                      <UserAvatar
+                        name={artist.displayName || artist.username}
+                        avatarUrl={artist.avatarUrl}
+                        className="h-11 w-11 font-serif-editorial text-xl"
+                      />
                       <div className="min-w-0">
                         <Link
                           to={`/artist/${encodeURIComponent(artist.username)}`}

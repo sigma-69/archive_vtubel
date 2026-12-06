@@ -12,6 +12,7 @@ import {
 import { useAuth } from "@/auth/AuthContext";
 import { RoleBadge } from "@/components/RoleBadge";
 import { SiteHeader } from "@/components/SiteHeader";
+import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/input";
 import {
@@ -201,9 +202,11 @@ export function ArtistProfilePage() {
             <section className="relative overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-gradient-to-br from-[#f9fcff] via-[var(--card)] to-[#eef6fd] p-6 sm:p-8 shadow-[0_18px_40px_-28px_rgba(24,62,98,0.16)]">
               <div className="flex flex-col justify-between gap-6 md:flex-row md:items-center">
                 <div className="flex items-start gap-4">
-                  <div className="grid h-16 w-16 shrink-0 place-items-center rounded-2xl bg-[var(--primary)] font-serif-editorial text-3xl font-semibold uppercase text-[var(--primary-foreground)] shadow-sm">
-                    {artist.username.slice(0, 1)}
-                  </div>
+                  <UserAvatar
+                    name={artist.displayName || artist.username}
+                    avatarUrl={artist.avatarUrl}
+                    className="h-16 w-16 rounded-2xl font-serif-editorial text-3xl shadow-sm"
+                  />
 
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center gap-2">

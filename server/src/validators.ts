@@ -60,6 +60,26 @@ export const changePasswordSchema = z
   })
   .strict();
 
+export const forgotPasswordSchema = z
+  .object({
+    email: emailSchema,
+  })
+  .strict();
+
+export const resetPasswordSchema = z
+  .object({
+    token: z.string().trim().min(20, "Liên kết đặt lại mật khẩu không hợp lệ.").max(128),
+    newPassword: z.string().min(1).max(128),
+  })
+  .strict();
+
+export const changeEmailSchema = z
+  .object({
+    currentPassword: z.string().min(1, "Hãy nhập mật khẩu hiện tại để xác nhận.").max(128),
+    newEmail: emailSchema,
+  })
+  .strict();
+
 const httpUrl = z
   .string()
   .trim()

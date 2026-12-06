@@ -12,7 +12,8 @@ import { ApiRequestError } from "@/lib/api";
 
 export function LoginPage() {
   const { status, user, login } = useAuth();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const isEn = locale === "en";
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const next = safeNext(params.get("next"));
@@ -120,7 +121,15 @@ export function LoginPage() {
         </div>
 
         <div className="space-y-1.5">
-          <Label htmlFor="password">{t.auth.passwordLabel}</Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="password">{t.auth.passwordLabel}</Label>
+            <Link
+              to="/forgot-password"
+              className="text-[11.5px] font-medium text-[var(--primary)] hover:underline"
+            >
+              {isEn ? "Forgot password?" : "Quên mật khẩu?"}
+            </Link>
+          </div>
           <div className="relative">
             <Lock
               className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]/75"

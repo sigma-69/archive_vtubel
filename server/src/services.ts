@@ -112,6 +112,11 @@ export async function shouldAutoApprove(
   return !settings.requireApprovalForVerified;
 }
 
+export function buildAvatarUrl(username: string, avatarKey: string | null | undefined): string | null {
+  if (!avatarKey) return null;
+  return `/media/avatar/${encodeURIComponent(username)}?v=${avatarKey.slice(0, 8)}`;
+}
+
 export function publicUser(u: UserRow) {
   return {
     id: u.id,
@@ -124,6 +129,7 @@ export function publicUser(u: UserRow) {
     commissionStatus: u.commission_status,
     bio: u.bio,
     socialUrl: u.social_url,
+    avatarUrl: buildAvatarUrl(u.username, u.avatar_key),
     createdAt: u.created_at,
   };
 }
@@ -241,6 +247,7 @@ export function toArtworkDto(row: ArtworkListRow, includePrivate = false, sort: 
     uploaderRole: row.uploader_role,
     uploaderIsArtist: Boolean(row.uploader_is_artist || row.uploader_role === "superadmin"),
     uploaderVerified: Boolean(row.uploader_verified || row.uploader_role === "superadmin"),
+    uploaderAvatarUrl: buildAvatarUrl(row.uploader, row.uploader_avatar_key),
     createdAt: row.created_at,
     likeCount,
     liked: Boolean(row.viewer_liked),
@@ -260,6 +267,7 @@ const ARTWORK_SELECT = `
     u.role AS uploader_role,
     u.is_artist AS uploader_is_artist,
     u.verified AS uploader_verified,
+    u.avatar_key AS uploader_avatar_key,
     (SELECT COUNT(*) FROM artwork_likes l WHERE l.artwork_id = a.id) AS like_count,
     CASE
       WHEN ? IS NOT NULL AND EXISTS (
@@ -431,6 +439,7 @@ const COMMUNITY_SELECT = `
     u.role AS author_role,
     u.is_artist AS author_is_artist,
     u.verified AS author_verified,
+    u.avatar_key AS author_avatar_key,
     (SELECT COUNT(*) FROM community_post_likes l WHERE l.post_id = p.id) AS like_count,
     CASE
       WHEN ? IS NOT NULL AND EXISTS (
@@ -461,6 +470,7 @@ export function toCommunityPostDto(
       role: row.author_role,
       isArtist: Boolean(row.author_is_artist || row.author_role === "superadmin"),
       verified: Boolean(row.author_verified || row.author_role === "superadmin"),
+      avatarUrl: buildAvatarUrl(row.author_username, row.author_avatar_key),
     },
     hasImage,
     imageWidth: hasImage ? row.image_width : 0,

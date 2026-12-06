@@ -223,6 +223,12 @@ export function createLimiters(config: AppConfig) {
       (wait, max, mins) =>
         `Địa chỉ mạng này đã đăng ký quá nhiều tài khoản (tối đa ${max} lần / ${mins} phút). Vui lòng thử lại sau khoảng ${wait}.`
     ),
+    forgotPassword: limiter(
+      l.forgotPasswordWindowMs,
+      l.forgotPasswordPerIp,
+      (wait, max, mins) =>
+        `Bạn đã gửi quá nhiều yêu cầu đặt lại mật khẩu (tối đa ${max} lần / ${mins} phút). Vui lòng đợi khoảng ${wait} rồi thử lại.`
+    ),
   };
 }
 

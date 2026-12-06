@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
 import { RoleBadge, VerifiedTick } from "@/components/RoleBadge";
+import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { GooeyBlurText } from "@/components/ui/GooeyBlurText";
 import {
@@ -71,9 +72,11 @@ export function AuthMenu() {
           className="group flex h-9 cursor-pointer items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--card)] pl-1 pr-3 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           aria-label={t.authMenu.accountMenu}
         >
-          <span className="grid h-7 w-7 place-items-center rounded-full bg-[var(--primary)] text-[11px] font-semibold uppercase text-[var(--primary-foreground)]">
-            {(user.displayName || user.username).slice(0, 1)}
-          </span>
+          <UserAvatar
+            name={user.displayName || user.username}
+            avatarUrl={user.avatarUrl}
+            className="h-7 w-7 text-[11px]"
+          />
           <span className="max-w-28 truncate">{user.displayName || user.username}</span>
           {user.verified && <VerifiedTick />}
         </button>
