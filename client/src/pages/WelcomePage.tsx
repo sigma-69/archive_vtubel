@@ -176,13 +176,13 @@ export function WelcomePage() {
 
       <div className="sticky top-0 z-40">
         <AnnouncementBanner />
-        <header className="border-b border-[var(--border)] bg-[var(--background)]/82 backdrop-blur-md">
-          <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-6 md:grid md:grid-cols-[1fr_auto_1fr] sm:px-10">
-            <Link to="/" className="group flex items-center gap-2.5 justify-self-start shrink-0">
+        <header className="border-b border-[var(--border)] bg-[var(--background)]/88 backdrop-blur-md">
+          <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 md:grid md:grid-cols-[1fr_auto_1fr] md:gap-3 sm:px-10">
+            <Link to="/" className="group flex shrink-0 items-center gap-2 justify-self-start sm:gap-2.5">
               <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-[var(--secondary)] text-[var(--primary)] transition-transform duration-200 group-hover:scale-105">
                 <SealMonogram className="h-4 w-4" />
               </span>
-              <span className="font-serif-editorial text-2xl tracking-tight text-[var(--foreground)]">
+              <span className="font-serif-editorial text-xl font-semibold tracking-tight text-[var(--foreground)] sm:text-2xl">
                 {siteConfig.brandName}
               </span>
             </Link>

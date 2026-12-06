@@ -33,7 +33,7 @@ export function AuthMenu() {
   const navigate = useNavigate();
 
   if (status === "loading") {
-    return <div className="h-8 w-28 animate-pulse rounded-md bg-[var(--secondary)]" aria-hidden="true" />;
+    return <div className="h-9 w-28 animate-pulse rounded-full bg-[var(--secondary)]" aria-hidden="true" />;
   }
 
   if (!user) {
@@ -65,11 +65,11 @@ export function AuthMenu() {
         : "Kiểm duyệt (Mod)";
 
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="group flex h-9 cursor-pointer items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--card)] pl-1 pr-3 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+          className="group flex h-9 cursor-pointer items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--card)] px-1 text-xs font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--secondary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:pl-1 sm:pr-3"
           aria-label={t.authMenu.accountMenu}
         >
           <UserAvatar
@@ -77,8 +77,8 @@ export function AuthMenu() {
             avatarUrl={user.avatarUrl}
             className="h-7 w-7 text-[11px]"
           />
-          <span className="max-w-28 truncate">{user.displayName || user.username}</span>
-          {user.verified && <VerifiedTick />}
+          <span className="hidden max-w-28 truncate sm:inline">{user.displayName || user.username}</span>
+          {user.verified && <VerifiedTick className="hidden sm:inline-flex" />}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent>

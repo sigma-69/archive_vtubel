@@ -89,6 +89,8 @@ export interface LocalizedSiteContent {
   }>;
 }
 
+const YOUTUBE_CHANNEL_URL = "https://www.youtube.com/@kikivtubel";
+
 const LOCALIZED_CONTENT: Record<Locale, LocalizedSiteContent> = {
   vi: {
     footerTagline: [
@@ -234,7 +236,7 @@ const LOCALIZED_CONTENT: Record<Locale, LocalizedSiteContent> = {
         links: [
           { label: "Danh bạ Họa sĩ", to: "/artists" },
           { label: "Góc Cộng Đồng", to: "/community" },
-          { label: "YouTube ↗", to: "#socials" },
+          { label: "YouTube ↗", to: YOUTUBE_CHANNEL_URL },
         ],
       },
     ],
@@ -384,7 +386,7 @@ const LOCALIZED_CONTENT: Record<Locale, LocalizedSiteContent> = {
         links: [
           { label: "Artist Directory", to: "/artists" },
           { label: "Community Wall", to: "/community" },
-          { label: "YouTube ↗", to: "#socials" },
+          { label: "YouTube ↗", to: YOUTUBE_CHANNEL_URL },
         ],
       },
     ],
@@ -399,6 +401,7 @@ export const siteConfig = {
   brandName: "Project Hải Cẩu",
   footerWordmark: "Ki Ki Vtubel",
   creatorName: "TGOW",
+  youtubeUrl: YOUTUBE_CHANNEL_URL,
   oshiMark: "🦭 💙 💛",
   copyright: "© 2026 PROJECT HẢI CẨU",
   ...LOCALIZED_CONTENT.vi,

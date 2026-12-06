@@ -1,21 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
 import {
   Clock,
   FolderOpen,
   Heart,
   ImagePlus,
-  Search,
-  SlidersHorizontal,
+  LayoutGrid,
   Tag,
   X,
 } from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
-import { SiteHeader } from "@/components/SiteHeader";
+import { EmptyState } from "@/components/EmptyState";
+import { FilterBar, FilterPill, SearchInput } from "@/components/FilterBar";
+import { PageHeader, PageShell } from "@/components/PageShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GooeyBlurText } from "@/components/ui/GooeyBlurText";
-import { Alert, Input } from "@/components/ui/input";
+import { Alert } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ArtworkPreviewDialog,
@@ -23,7 +25,6 @@ import {
 } from "@/components/welcome/FloatingArtShowcase";
 import {
   getSiteContent,
-  siteConfig,
   SUGGESTED_TAGS,
   type MemoryAlbumId,
   type ShowcaseArtwork,
@@ -203,10 +204,12 @@ export function GalleryPage() {
   async function handleToggleLike(artwork: ShowcaseArtwork) {
     if (!artwork.isReal) {
       setLikeHint(t.gallery.likeSampleHint);
+      if (!selectedArtwork) toast.info(t.gallery.likeSampleHint);
       return;
     }
     if (!user) {
       setLikeHint(t.gallery.likeLoginHint);
+      if (!selectedArtwork) toast.info(t.gallery.likeLoginHint);
       return;
     }
     if (likingId === artwork.id) return;
@@ -275,39 +278,17 @@ export function GalleryPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <SiteHeader />
-
-      <main className="mx-auto max-w-6xl px-6 py-8 sm:px-10 sm:py-10">
-        <div className="mb-6 flex flex-col justify-between gap-4 border-b border-[var(--border)] pb-6 sm:flex-row sm:items-end">
-          <div className="w-full max-w-xl space-y-1">
-            <div className="flex items-center gap-1.5 font-mono-code text-[11px] uppercase tracking-wider text-[var(--primary)]">
-              <GooeyBlurText text={t.gallery.eyebrow} variant="ui" animateOnMount className="min-w-[148px]" />
-              <span>· {siteConfig.oshiMark}</span>
-            </div>
-            <GooeyBlurText
-              as="h1"
-              text={t.gallery.title}
-              variant="display"
-              animateOnMount
-              delayOffsetMs={70}
-              className="font-serif-editorial text-4xl font-semibold tracking-tight"
-            />
-            <GooeyBlurText
-              as="p"
-              text={
-                showingFallback
-                  ? t.gallery.fallbackSubtitle
-                  : t.gallery.countSubtitle(displayItems.length)
-              }
-              variant="body"
-              animateOnMount
-              delayOffsetMs={130}
-              className="min-h-[2rem] max-w-md text-xs text-[var(--muted-foreground)]"
-            />
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+    <PageShell>
+      <PageHeader
+        title={t.gallery.title}
+        description={
+          showingFallback
+            ? t.gallery.fallbackSubtitle
+            : t.gallery.countSubtitle(displayItems.length)
+        }
+        className="mb-6"
+        actions={
+          <>
             <Tabs
               value={activeTab === "vtubel" || activeTab === "fanart" ? activeTab : "all"}
               onValueChange={(val) => updateParam({ tab: val })}
@@ -325,18 +306,29 @@ export function GalleryPage() {
               </TabsList>
             </Tabs>
 
-            <label className="hidden items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1 text-xs text-[var(--muted-foreground)] md:flex">
-              <SlidersHorizontal className="h-3 w-3" />
-              <input
-                type="range"
-                min={2}
-                max={4}
-                value={columns}
-                onChange={(e) => setColumns(Number(e.target.value))}
-                className="w-16 cursor-pointer accent-[var(--primary)]"
-                aria-label={t.gallery.columnsAria}
-              />
-            </label>
+            <div
+              role="group"
+              aria-label={t.gallery.columnsAria}
+              className="hidden items-center gap-0.5 rounded-lg border border-[var(--border)] bg-[var(--card)] p-0.5 md:inline-flex"
+            >
+              <LayoutGrid className="mx-1.5 h-3.5 w-3.5 text-[var(--muted-foreground)]" />
+              {([2, 3, 4] as const).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setColumns(n)}
+                  aria-pressed={columns === n}
+                  className={cn(
+                    "grid h-7 w-7 cursor-pointer place-items-center rounded-md font-mono-code text-[11px] font-medium transition-colors",
+                    columns === n
+                      ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
+                      : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  )}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
 
             <Button asChild size="sm" className="w-[116px] justify-center">
               <Link to={user ? "/upload" : "/login?next=%2Fupload"}>
@@ -344,200 +336,143 @@ export function GalleryPage() {
                 <GooeyBlurText text={t.gallery.uploadBtn} variant="ui" align="center" />
               </Link>
             </Button>
-          </div>
-        </div>
+          </>
+        }
+      />
 
-        <div className="mb-6 space-y-3 rounded-xl border border-[var(--border)] bg-[var(--card)]/75 p-4 backdrop-blur-xs">
-          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <div className="relative flex-1 max-w-md">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--muted-foreground)]"
-                strokeWidth={1.6}
-              />
-              <Input
-                type="search"
-                value={searchDraft}
-                onChange={(e) => setSearchDraft(e.target.value)}
-                placeholder={t.gallery.searchPlaceholder}
-                aria-label={t.gallery.searchAria}
-                className="h-9 pr-8 pl-9 text-xs"
-              />
-              {searchDraft && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchDraft("");
-                    updateParam({ q: null });
-                  }}
-                  aria-label={t.gallery.clearSearchAria}
-                  className="absolute inset-y-0 right-0 grid w-8 cursor-pointer place-items-center text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
+      <FilterBar>
+        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <SearchInput
+            value={searchDraft}
+            onChange={setSearchDraft}
+            onClear={() => updateParam({ q: null })}
+            placeholder={t.gallery.searchPlaceholder}
+            ariaLabel={t.gallery.searchAria}
+            clearAriaLabel={t.gallery.clearSearchAria}
+            className="max-w-md flex-1"
+          />
 
-            <div className="flex items-center gap-1.5 self-start md:self-auto">
-              <Button
-                type="button"
-                size="sm"
-                className="w-[104px] justify-center"
-                variant={activeSort === "newest" ? "default" : "outline"}
-                onClick={() => updateParam({ sort: "newest" })}
-              >
-                <Clock className="h-3.5 w-3.5 shrink-0" />
-                <GooeyBlurText text={t.gallery.sortNewest} variant="ui" align="center" />
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                className="w-[136px] justify-center"
-                variant={activeSort === "popular" ? "default" : "outline"}
-                onClick={() => updateParam({ sort: "popular" })}
-              >
-                <Heart className="h-3.5 w-3.5 shrink-0" />
-                <GooeyBlurText text={t.gallery.sortPopular} variant="ui" align="center" />
-              </Button>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)]/70 pt-3">
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--muted-foreground)]">
-              <FolderOpen className="h-3.5 w-3.5 text-[var(--primary)]" />
-              <GooeyBlurText text={t.gallery.memoriesLabel} variant="ui" />
-            </span>
-            <button
+          <div className="flex items-center gap-1.5 self-start md:self-auto">
+            <Button
               type="button"
-              onClick={() => updateParam({ album: null })}
-              className={cn(
-                "cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition",
-                !activeAlbum
-                  ? "border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)]"
-                  : "border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-              )}
+              size="sm"
+              className="w-[104px] justify-center"
+              variant={activeSort === "newest" ? "default" : "outline"}
+              onClick={() => updateParam({ sort: "newest" })}
             >
-              <GooeyBlurText text={t.gallery.allAlbums} variant="ui" align="center" />
-            </button>
-            {content.memoryAlbums.map((alb) => {
-              const isSelected = activeAlbum === alb.id;
-              const liveCount = meta ? meta.albums[alb.id] : 0;
-              return (
-                <button
-                  key={alb.id}
-                  type="button"
-                  onClick={() => updateParam({ album: isSelected ? null : alb.id })}
-                  className={cn(
-                    "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition",
-                    isSelected
-                      ? "border-[#c9b36b] bg-[#f4ebcd] text-[#5e4b16]"
-                      : "border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:border-[#b7d2e8] hover:text-[var(--foreground)]"
-                  )}
-                >
-                  <GooeyBlurText text={alb.title} variant="ui" />
-                  {liveCount > 0 && (
-                    <span className="font-mono-code text-[10px] opacity-75">{liveCount}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--muted-foreground)]">
-              <Tag className="h-3 w-3 text-[var(--primary)]" />
-              {t.gallery.tagsLabel}
-            </span>
-            {availableTags.map((tg) => {
-              const isSelected = activeTag === tg.tag;
-              return (
-                <button
-                  key={tg.tag}
-                  type="button"
-                  onClick={() => updateParam({ tag: isSelected ? null : tg.tag })}
-                  className={cn(
-                    "inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 font-mono-code text-[10.5px] transition",
-                    isSelected
-                      ? "border-[var(--primary)] bg-[#e4f1fb] text-[var(--primary)]"
-                      : "border-[var(--border)] bg-[var(--surface-paper)] text-[var(--muted-foreground)] hover:border-[#aacae4] hover:text-[var(--foreground)]"
-                  )}
-                >
-                  #{tg.tag}
-                  {tg.count > 0 && <span className="opacity-65">({tg.count})</span>}
-                </button>
-              );
-            })}
-            {hasActiveFilter && (
-              <button
-                type="button"
-                onClick={clearAllFilters}
-                className="ml-auto inline-flex cursor-pointer items-center gap-1 text-[11px] font-medium text-[var(--primary)] hover:underline"
-              >
-                <X className="h-3 w-3" />
-                {t.gallery.clearFilters}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {activeAlbumInfo && (
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#dfd2a8] bg-gradient-to-r from-[#fbf7ea] via-[#f6fafe] to-[#eef5fc] px-5 py-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <Badge variant="gold">{activeAlbumInfo.code}</Badge>
-                <span className="font-mono-code text-[10px] uppercase tracking-wider text-[var(--muted-foreground)]">
-                  {t.gallery.memoriesEyebrow}
-                </span>
-              </div>
-              <h2 className="font-serif-editorial text-2xl font-semibold text-[var(--foreground)]">
-                {activeAlbumInfo.title}
-              </h2>
-              <p className="text-xs text-[var(--muted-foreground)]">{activeAlbumInfo.subtitle}</p>
-            </div>
-            <Button type="button" variant="outline" size="sm" onClick={() => updateParam({ album: null })}>
-              {t.gallery.viewAllGallery}
+              <Clock className="h-3.5 w-3.5 shrink-0" />
+              <GooeyBlurText text={t.gallery.sortNewest} variant="ui" align="center" />
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="w-[136px] justify-center"
+              variant={activeSort === "popular" ? "default" : "outline"}
+              onClick={() => updateParam({ sort: "popular" })}
+            >
+              <Heart className="h-3.5 w-3.5 shrink-0" />
+              <GooeyBlurText text={t.gallery.sortPopular} variant="ui" align="center" />
             </Button>
           </div>
-        )}
+        </div>
 
-        {likeHint && !selectedArtwork && (
-          <Alert tone="info" className="mb-6 flex flex-wrap items-center justify-between gap-3">
-            <span>{likeHint}</span>
-            <div className="flex items-center gap-3">
-              {!user && (
-                <Link to="/login?next=%2Fgallery" className="font-medium underline">
-                  {t.gallery.loginNow}
-                </Link>
-              )}
-              <button
-                type="button"
-                onClick={() => setLikeHint(null)}
-                className="cursor-pointer opacity-70 hover:opacity-100"
-                aria-label={t.gallery.closeNotice}
+        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)]/70 pt-3">
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--muted-foreground)]">
+            <FolderOpen className="h-3.5 w-3.5 text-[var(--primary)]" />
+            <GooeyBlurText text={t.gallery.memoriesLabel} variant="ui" />
+          </span>
+          <FilterPill active={!activeAlbum} onClick={() => updateParam({ album: null })}>
+            <GooeyBlurText text={t.gallery.allAlbums} variant="ui" align="center" />
+          </FilterPill>
+          {content.memoryAlbums.map((alb) => {
+            const isSelected = activeAlbum === alb.id;
+            const liveCount = meta ? meta.albums[alb.id] : 0;
+            return (
+              <FilterPill
+                key={alb.id}
+                tone="gold"
+                active={isSelected}
+                onClick={() => updateParam({ album: isSelected ? null : alb.id })}
               >
-                <X className="h-3.5 w-3.5" />
-              </button>
+                <GooeyBlurText text={alb.title} variant="ui" />
+                {liveCount > 0 && (
+                  <span className="font-mono-code text-[10px] opacity-75">{liveCount}</span>
+                )}
+              </FilterPill>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--muted-foreground)]">
+            <Tag className="h-3 w-3 text-[var(--primary)]" />
+            {t.gallery.tagsLabel}
+          </span>
+          {availableTags.map((tg) => {
+            const isSelected = activeTag === tg.tag;
+            return (
+              <FilterPill
+                key={tg.tag}
+                tone="soft"
+                size="sm"
+                active={isSelected}
+                onClick={() => updateParam({ tag: isSelected ? null : tg.tag })}
+              >
+                <span>#{tg.tag}</span>
+                {tg.count > 0 && <span className="font-mono-code text-[10px] opacity-65">({tg.count})</span>}
+              </FilterPill>
+            );
+          })}
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="ml-auto inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-[var(--primary)] hover:underline"
+            >
+              <X className="h-3.5 w-3.5" />
+              {t.gallery.clearFilters}
+            </button>
+          )}
+        </div>
+      </FilterBar>
+
+      {activeAlbumInfo && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#dfd2a8] bg-gradient-to-r from-[#fbf7ea] via-[#f6fafe] to-[#eef5fc] px-5 py-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Badge variant="gold">{activeAlbumInfo.code}</Badge>
+              <span className="font-mono-code text-[10px] uppercase tracking-wider text-[var(--muted-foreground)]">
+                {t.gallery.memoriesEyebrow}
+              </span>
             </div>
-          </Alert>
-        )}
-
-        {error && <Alert className="mb-6">{error}</Alert>}
-
-        {loading ? (
-          <div className={`grid ${colClass} gap-5`}>
-            {[1, 2, 3, 4].map((k) => (
-              <div
-                key={k}
-                className="aspect-[4/4.4] animate-pulse rounded-xl border border-[var(--border)] bg-[var(--card)]"
-              />
-            ))}
+            <h2 className="font-serif-editorial text-2xl font-semibold text-[var(--foreground)]">
+              {activeAlbumInfo.title}
+            </h2>
+            <p className="text-xs text-[var(--muted-foreground)]">{activeAlbumInfo.subtitle}</p>
           </div>
-        ) : displayItems.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--card)] px-6 py-16 text-center space-y-3">
-            <p className="font-serif-editorial text-2xl text-[var(--foreground)]">
-              {t.gallery.emptyTitle}
-            </p>
-            <p className="text-xs text-[var(--muted-foreground)]">{t.gallery.emptySubtitle}</p>
-            <div className="pt-2 flex justify-center gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={() => updateParam({ album: null })}>
+            {t.gallery.viewAllGallery}
+          </Button>
+        </div>
+      )}
+
+      {error && <Alert className="mb-6">{error}</Alert>}
+
+      {loading ? (
+        <div className={`grid ${colClass} gap-5`}>
+          {[1, 2, 3, 4].map((k) => (
+            <div
+              key={k}
+              className="aspect-[4/4.4] animate-pulse rounded-2xl border border-[var(--border)] bg-[var(--card)]"
+            />
+          ))}
+        </div>
+      ) : displayItems.length === 0 ? (
+        <EmptyState
+          title={t.gallery.emptyTitle}
+          description={t.gallery.emptySubtitle}
+          action={
+            <>
               <Button type="button" variant="outline" size="sm" onClick={clearAllFilters}>
                 {t.gallery.clearAllFilters}
               </Button>
@@ -546,35 +481,35 @@ export function GalleryPage() {
                   {t.gallery.submitToSection}
                 </Link>
               </Button>
-            </div>
+            </>
+          }
+        />
+      ) : (
+        <>
+          <div className={`grid ${colClass} items-start gap-5`}>
+            {displayItems.map((item) => (
+              <TiltArtworkFrame
+                key={item.id}
+                artwork={item}
+                onSelect={(art) => {
+                  setLikeHint(null);
+                  setSelectedArtworkId(art.id);
+                }}
+                onToggleLike={handleToggleLike}
+                liking={likingId === item.id}
+              />
+            ))}
           </div>
-        ) : (
-          <>
-            <div className={`grid ${colClass} items-start gap-5`}>
-              {displayItems.map((item) => (
-                <TiltArtworkFrame
-                  key={item.id}
-                  artwork={item}
-                  onSelect={(art) => {
-                    setLikeHint(null);
-                    setSelectedArtworkId(art.id);
-                  }}
-                  onToggleLike={handleToggleLike}
-                  liking={likingId === item.id}
-                />
-              ))}
-            </div>
 
-            {nextCursor && !showingFallback && (
-              <div className="mt-10 flex justify-center">
-                <Button variant="outline" onClick={onLoadMore} disabled={loadingMore}>
-                  {loadingMore ? t.gallery.loadingMore : t.gallery.loadMore}
-                </Button>
-              </div>
-            )}
-          </>
-        )}
-      </main>
+          {nextCursor && !showingFallback && (
+            <div className="mt-10 flex justify-center">
+              <Button variant="outline" onClick={onLoadMore} disabled={loadingMore}>
+                {loadingMore ? t.gallery.loadingMore : t.gallery.loadMore}
+              </Button>
+            </div>
+          )}
+        </>
+      )}
 
       <ArtworkPreviewDialog
         artwork={selectedArtwork}
@@ -591,6 +526,6 @@ export function GalleryPage() {
           setSelectedArtworkId(null);
         }}
       />
-    </div>
+    </PageShell>
   );
 }

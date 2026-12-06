@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { toast } from "sonner";
 import { ImagePlus, Trash2 } from "lucide-react";
-import { SiteHeader } from "@/components/SiteHeader";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { EmptyState } from "@/components/EmptyState";
+import { PageHeader, PageShell } from "@/components/PageShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { GooeyBlurText } from "@/components/ui/GooeyBlurText";
+import { Card } from "@/components/ui/card";
 import { Alert } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ArtworkPreviewDialog } from "@/components/welcome/FloatingArtShowcase";
@@ -14,12 +17,14 @@ import { formatDate, toShowcase } from "@/lib/artwork";
 
 export function MyArtworksPage() {
   const { locale, t } = useI18n();
+  const isEn = locale === "en";
   const [items, setItems] = useState<ApiArtwork[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("all");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<ApiArtwork | null>(null);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -44,14 +49,21 @@ export function MyArtworksPage() {
     return () => controller.abort();
   }, [load]);
 
-  async function onDelete(item: ApiArtwork) {
-    if (!window.confirm(t.myArtworks.confirmDelete(item.title))) return;
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    const item = pendingDelete;
     setBusyId(item.id);
     try {
       await api.del(`/api/artworks/${item.id}`);
       setItems((prev) => prev.filter((x) => x.id !== item.id));
+      toast.success(
+        isEn ? `Deleted "${item.title}".` : `Đã xóa tác phẩm "${item.title}".`
+      );
+      setPendingDelete(null);
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t.myArtworks.deleteError);
+      const msg = err instanceof ApiRequestError ? err.message : t.myArtworks.deleteError;
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusyId(null);
     }
@@ -74,38 +86,12 @@ export function MyArtworksPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <SiteHeader />
-
-      <main className="mx-auto max-w-6xl px-6 py-10 sm:px-10">
-        <div className="mb-8 flex flex-col justify-between gap-4 border-b border-[var(--border)] pb-6 sm:flex-row sm:items-end">
-          <div className="space-y-1">
-            <GooeyBlurText
-              as="div"
-              text={t.myArtworks.eyebrow}
-              variant="ui"
-              animateOnMount
-              className="font-mono-code text-[11px] uppercase tracking-wider text-[var(--primary)]"
-            />
-            <GooeyBlurText
-              as="h1"
-              text={t.myArtworks.title}
-              variant="display"
-              animateOnMount
-              delayOffsetMs={70}
-              className="font-serif-editorial text-4xl font-semibold tracking-tight"
-            />
-            <GooeyBlurText
-              as="p"
-              text={t.myArtworks.subtitle}
-              variant="body"
-              animateOnMount
-              delayOffsetMs={130}
-              className="text-xs text-[var(--muted-foreground)]"
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
+    <PageShell>
+      <PageHeader
+        title={t.myArtworks.title}
+        description={t.myArtworks.subtitle}
+        actions={
+          <>
             <Tabs value={filter} onValueChange={setFilter}>
               <TabsList>
                 <TabsTrigger value="all">
@@ -129,95 +115,95 @@ export function MyArtworksPage() {
                 {t.myArtworks.newUpload}
               </Link>
             </Button>
-          </div>
+          </>
+        }
+      />
+
+      {error && <Alert className="mb-6">{error}</Alert>}
+
+      {loading ? (
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {[1, 2, 3].map((k) => (
+            <div
+              key={k}
+              className="h-72 animate-pulse rounded-2xl border border-[var(--border)] bg-[var(--card)]"
+            />
+          ))}
         </div>
-
-        {error && <Alert className="mb-6">{error}</Alert>}
-
-        {loading ? (
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {[1, 2, 3].map((k) => (
-              <div
-                key={k}
-                className="h-72 animate-pulse rounded-xl border border-[var(--border)] bg-[var(--card)]"
-              />
-            ))}
-          </div>
-        ) : visible.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--card)]/70 px-6 py-16 text-center">
-            <p className="font-serif-editorial text-2xl font-semibold">{t.myArtworks.emptyTitle}</p>
-            <p className="mt-1.5 text-xs text-[var(--muted-foreground)]">
-              {t.myArtworks.emptySubtitle}
-            </p>
-            <Button asChild size="sm" className="mt-5">
+      ) : visible.length === 0 ? (
+        <EmptyState
+          icon={<ImagePlus className="h-5 w-5" />}
+          title={t.myArtworks.emptyTitle}
+          description={t.myArtworks.emptySubtitle}
+          action={
+            <Button asChild size="sm">
               <Link to="/upload">{t.myArtworks.firstUpload}</Link>
             </Button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {visible.map((item) => {
-              const meta = statusMeta[item.status ?? "pending"];
-              return (
-                <article
-                  key={item.id}
-                  className="flex flex-col overflow-hidden rounded-xl border border-[var(--border-strong)] bg-[var(--card)]"
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {visible.map((item) => {
+            const meta = statusMeta[item.status ?? "pending"];
+            return (
+              <Card key={item.id} className="flex flex-col">
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(item.id)}
+                  className="group relative aspect-[4/3] w-full cursor-pointer overflow-hidden bg-[var(--secondary)]"
                 >
-                  <button
-                    type="button"
-                    onClick={() => setSelectedId(item.id)}
-                    className="group relative aspect-[4/3] w-full cursor-pointer overflow-hidden bg-[var(--secondary)]"
-                  >
-                    <img
-                      src={item.thumbUrl}
-                      alt={item.title}
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                      loading="lazy"
-                    />
-                  </button>
+                  <img
+                    src={item.thumbUrl}
+                    alt={item.title}
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                    loading="lazy"
+                  />
+                </button>
 
-                  <div className="flex flex-1 flex-col justify-between gap-3 p-4">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <Badge variant={meta.variant}>{meta.label}</Badge>
-                        <span className="font-mono-code text-[11px] text-[var(--muted-foreground)]">
-                          {formatDate(item.createdAt, locale)}
-                        </span>
-                      </div>
-                      <h2 className="truncate text-sm font-semibold text-[var(--foreground)]">
-                        {item.title}
-                      </h2>
-                      {item.status === "rejected" && item.rejectReason && (
-                        <p className="rounded-md border border-[#e3b4b4] bg-[#fbeeee] px-2.5 py-1.5 text-[11px] text-[#8a2f2f]">
-                          {t.myArtworks.rejectReasonPrefix} {item.rejectReason}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between border-t border-[var(--border)] pt-3 text-xs text-[var(--muted-foreground)]">
-                      <span>
-                        {item.category === "vtubel"
-                          ? t.artwork.vtubelLabel
-                          : t.artwork.fanartLabel}
+                <div className="flex flex-1 flex-col justify-between gap-3 p-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge variant={meta.variant} className="whitespace-nowrap">
+                        {meta.label}
+                      </Badge>
+                      <span className="font-mono-code text-[11px] text-[var(--muted-foreground)]">
+                        {formatDate(item.createdAt, locale)}
                       </span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        disabled={busyId === item.id}
-                        onClick={() => onDelete(item)}
-                        className="h-7 px-2 text-[#9b3838] hover:bg-[#fbeeee] hover:text-[#8a2f2f]"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        {t.myArtworks.deleteBtn}
-                      </Button>
                     </div>
+                    <h2 className="truncate text-sm font-semibold text-[var(--foreground)]">
+                      {item.title}
+                    </h2>
+                    {item.status === "rejected" && item.rejectReason && (
+                      <p className="rounded-md border border-[#e3b4b4] bg-[#fbeeee] px-2.5 py-1.5 text-[11px] text-[#8a2f2f]">
+                        {t.myArtworks.rejectReasonPrefix} {item.rejectReason}
+                      </p>
+                    )}
                   </div>
-                </article>
-              );
-            })}
-          </div>
-        )}
-      </main>
+
+                  <div className="flex items-center justify-between border-t border-[var(--border)] pt-3 text-xs text-[var(--muted-foreground)]">
+                    <span>
+                      {item.category === "vtubel"
+                        ? t.artwork.vtubelLabel
+                        : t.artwork.fanartLabel}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      disabled={busyId === item.id}
+                      onClick={() => setPendingDelete(item)}
+                      className="h-7 px-2 text-[#9b3838] hover:bg-[#fbeeee] hover:text-[#8a2f2f]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {t.myArtworks.deleteBtn}
+                    </Button>
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
 
       <ArtworkPreviewDialog
         artwork={selected}
@@ -225,6 +211,19 @@ export function MyArtworksPage() {
         onNavigate={(next) => setSelectedId(next.id)}
         onClose={() => setSelectedId(null)}
       />
-    </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => !open && setPendingDelete(null)}
+        title={isEn ? "Delete artwork?" : "Xóa tác phẩm này?"}
+        description={
+          pendingDelete ? t.myArtworks.confirmDelete(pendingDelete.title) : undefined
+        }
+        confirmLabel={t.myArtworks.deleteBtn}
+        cancelLabel={isEn ? "Cancel" : "Hủy"}
+        busy={Boolean(pendingDelete && busyId === pendingDelete.id)}
+        onConfirm={confirmDelete}
+      />
+    </PageShell>
   );
 }

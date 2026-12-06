@@ -2,16 +2,31 @@ import { useEffect, useState } from "react";
 import { Megaphone } from "lucide-react";
 import { api, type PublicSiteSettings } from "@/lib/api";
 
+let cachedBanner: string | null = null;
+const listeners = new Set<(next: string) => void>();
+
+export function setCachedAnnouncementBanner(next: string) {
+  cachedBanner = next;
+  for (const fn of listeners) fn(next);
+}
+
 export function AnnouncementBanner() {
-  const [banner, setBanner] = useState("");
+  const [banner, setBanner] = useState(() => cachedBanner ?? "");
 
   useEffect(() => {
+    listeners.add(setBanner);
     const controller = new AbortController();
     api
       .get<PublicSiteSettings>("/api/settings/public", controller.signal)
-      .then((s) => setBanner(s.announcementBanner ?? ""))
+      .then((s) => {
+        const next = s.announcementBanner ?? "";
+        setCachedAnnouncementBanner(next);
+      })
       .catch(() => undefined);
-    return () => controller.abort();
+    return () => {
+      listeners.delete(setBanner);
+      controller.abort();
+    };
   }, []);
 
   if (!banner.trim()) return null;

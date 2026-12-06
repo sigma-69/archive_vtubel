@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "@/auth/AuthContext";
 import { RequireAuth, RequireStaff } from "@/auth/guards";
+import { Toaster } from "@/components/ui/sonner";
 import { I18nProvider } from "@/i18n/I18nContext";
 import { AccountPage } from "@/pages/AccountPage";
 import { AdminPage } from "@/pages/AdminPage";
@@ -67,6 +68,7 @@ export default function App() {
             />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          <Toaster />
         </AuthProvider>
       </BrowserRouter>
     </I18nProvider>

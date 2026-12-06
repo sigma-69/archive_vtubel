@@ -1,6 +1,7 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "motion/react";
+import { toast } from "sonner";
 import {
   ArrowUpRight,
   Check,
@@ -317,9 +318,14 @@ export function ArtworkPreviewDialog({
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
+      toast.success(t.artwork.copiedShareLink);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      window.prompt(t.artwork.copyPrompt, url);
+      toast.error(
+        locale === "en"
+          ? "Clipboard access was blocked by the browser."
+          : "Trình duyệt không cho phép tự động sao chép liên kết."
+      );
     }
   }
 
@@ -328,7 +334,7 @@ export function ArtworkPreviewDialog({
 
   return (
     <Dialog open={Boolean(artwork)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[92vh] w-[calc(100vw-2rem)] max-w-5xl overflow-hidden p-0">
+      <DialogContent className="max-h-[92vh] w-[calc(100%-2rem)] max-w-5xl overflow-hidden p-0">
         {artwork && (
           <div className="grid max-h-[92vh] grid-cols-1 overflow-y-auto sm:grid-cols-12">
             <div className="relative flex min-h-72 flex-col bg-[#e7eff7] sm:col-span-8">

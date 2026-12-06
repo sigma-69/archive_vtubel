@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "motion/react";
-import { ArrowLeft, FolderHeart, Images, PenTool, Upload } from "lucide-react";
+import { FolderHeart, Images, PenTool, Upload } from "lucide-react";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import {
   DEFAULT_SEAL_STATE,
@@ -163,25 +163,15 @@ export function AuthShell({
           className="pointer-events-none absolute -top-32 right-0 h-80 w-80 rounded-full bg-[#dfeefb]/55 blur-3xl"
         />
 
-        <div className="relative z-10 flex items-center justify-between gap-3">
+        <div className="relative z-10 flex items-center justify-end gap-3">
           <Link
-            to="/"
-            className="inline-flex w-[108px] items-center justify-center gap-1.5 rounded-full border border-[var(--border)] bg-white/80 px-3 py-1.5 text-xs font-medium text-[var(--muted-foreground)] shadow-2xs transition-colors hover:border-[var(--border-strong)] hover:text-[var(--foreground)]"
+            to="/gallery"
+            className="hidden w-[144px] items-center justify-end gap-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--primary)] sm:inline-flex"
           >
-            <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
-            <GooeyBlurText text={t.nav.home} variant="ui" align="center" />
+            <Images className="h-3.5 w-3.5 shrink-0" />
+            <GooeyBlurText text={t.nav.viewGallery} variant="ui" align="right" />
           </Link>
-
-          <div className="flex items-center gap-3">
-            <Link
-              to="/gallery"
-              className="hidden w-[144px] items-center justify-end gap-1.5 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:text-[var(--primary)] sm:inline-flex"
-            >
-              <Images className="h-3.5 w-3.5 shrink-0" />
-              <GooeyBlurText text={t.nav.viewGallery} variant="ui" align="right" />
-            </Link>
-            <LanguageToggle />
-          </div>
+          <LanguageToggle />
         </div>
 
         <div className="relative z-10 mx-auto my-auto w-full max-w-[432px] py-4">

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -14,10 +15,12 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
+import { EmptyState } from "@/components/EmptyState";
+import { PageShell } from "@/components/PageShell";
 import { VerifiedTick } from "@/components/RoleBadge";
-import { SiteHeader } from "@/components/SiteHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Alert } from "@/components/ui/input";
 import { ArtworkVectorCanvas } from "@/components/welcome/FloatingArtShowcase";
 import { getSiteContent, type ShowcaseArtwork } from "@/config/siteConfig";
@@ -89,9 +92,14 @@ export function ArtworkDetailPage() {
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
+      toast.success(t.artwork.copiedShareLink);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      window.prompt(t.artwork.copyPrompt, url);
+      toast.error(
+        locale === "en"
+          ? "Clipboard unavailable — copy the URL from your browser address bar."
+          : "Không thể tự sao chép — hãy chép đường dẫn từ thanh địa chỉ trình duyệt."
+      );
     }
   }
 
@@ -99,10 +107,12 @@ export function ArtworkDetailPage() {
     if (!artwork) return;
     if (!artwork.isReal || !apiArtwork) {
       setLikeHint(t.gallery.likeSampleHint);
+      toast.info(t.gallery.likeSampleHint);
       return;
     }
     if (!user) {
       setLikeHint(t.gallery.likeLoginHint);
+      toast.info(t.gallery.likeLoginHint);
       return;
     }
     if (liking) return;
@@ -143,60 +153,53 @@ export function ArtworkDetailPage() {
   const album = findMemoryAlbum(artwork?.album, locale);
 
   return (
-    <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <SiteHeader />
+    <PageShell>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <Button asChild variant="outline" size="sm">
+          <Link to="/gallery">
+            <ArrowLeft className="h-3.5 w-3.5" />
+            {t.artwork.backToGallery}
+          </Link>
+        </Button>
 
-      <main className="mx-auto max-w-6xl px-6 py-8 sm:px-10 sm:py-10">
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-          <Button asChild variant="outline" size="sm">
-            <Link to="/gallery">
-              <ArrowLeft className="h-3.5 w-3.5" />
-              {t.artwork.backToGallery}
-            </Link>
+        {artwork && (
+          <Button type="button" variant="outline" size="sm" onClick={copyShareLink}>
+            {copied ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-[#2d7a4d]" />
+                {t.artwork.copiedShareLink}
+              </>
+            ) : (
+              <>
+                <Link2 className="h-3.5 w-3.5" />
+                {t.artwork.copyShareLink}
+              </>
+            )}
           </Button>
+        )}
+      </div>
 
-          {artwork && (
-            <Button type="button" variant="outline" size="sm" onClick={copyShareLink}>
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-[#2d7a4d]" />
-                  {t.artwork.copiedShareLink}
-                </>
-              ) : (
-                <>
-                  <Link2 className="h-3.5 w-3.5" />
-                  {t.artwork.copyShareLink}
-                </>
-              )}
-            </Button>
-          )}
+      {error && <Alert className="mb-6">{error}</Alert>}
+
+      {loading ? (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="h-[520px] animate-pulse rounded-2xl border border-[var(--border)] bg-[var(--card)] lg:col-span-8" />
+          <div className="h-80 animate-pulse rounded-2xl border border-[var(--border)] bg-[var(--card)] lg:col-span-4" />
         </div>
-
-        {error && <Alert className="mb-6">{error}</Alert>}
-
-        {loading ? (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-            <div className="h-[520px] animate-pulse rounded-2xl border border-[var(--border)] bg-[var(--card)] lg:col-span-8" />
-            <div className="h-80 animate-pulse rounded-2xl border border-[var(--border)] bg-[var(--card)] lg:col-span-4" />
-          </div>
-        ) : notFound || !artwork ? (
-          <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--card)] px-6 py-20 text-center space-y-3">
-            <div className="font-mono-code text-xs text-[var(--muted-foreground)]">
-              {t.artwork.notFoundCode}
-            </div>
-            <h1 className="font-serif-editorial text-3xl font-semibold">{t.artwork.notFoundTitle}</h1>
-            <p className="mx-auto max-w-md text-xs text-[var(--muted-foreground)]">
-              {t.artwork.notFoundDesc}
-            </p>
-            <div className="pt-2">
-              <Button asChild size="sm">
-                <Link to="/gallery">{t.artwork.goToGallery}</Link>
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-            <section className="relative overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[#e7eff7] shadow-[0_20px_48px_-28px_rgba(24,62,98,0.2)] lg:col-span-8">
+      ) : notFound || !artwork ? (
+        <EmptyState
+          code={t.artwork.notFoundCode}
+          title={t.artwork.notFoundTitle}
+          description={t.artwork.notFoundDesc}
+          action={
+            <Button asChild size="sm">
+              <Link to="/gallery">{t.artwork.goToGallery}</Link>
+            </Button>
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+          <section className="relative overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[#e7eff7] shadow-[0_20px_48px_-28px_rgba(24,62,98,0.2)] lg:col-span-8">
               <div
                 onDoubleClick={() => setZoom((z) => (z > 1 ? 1 : 2))}
                 title={t.artwork.doubleClickZoomTitle}
@@ -263,7 +266,8 @@ export function ArtworkDetailPage() {
               </div>
             </section>
 
-            <aside className="space-y-5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-xs lg:col-span-4">
+            <Card className="lg:col-span-4">
+              <CardContent className="space-y-5 pt-6">
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={artwork.category === "vtubel" ? "gold" : "secondary"}>
@@ -416,10 +420,10 @@ export function ArtworkDetailPage() {
                   </div>
                 )}
               </div>
-            </aside>
+              </CardContent>
+            </Card>
           </div>
         )}
-      </main>
-    </div>
+    </PageShell>
   );
 }

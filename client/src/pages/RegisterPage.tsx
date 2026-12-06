@@ -1,26 +1,15 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Eye, EyeOff, Lock, Mail, User } from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
 import { safeNext } from "@/auth/guards";
+import { PasswordStrengthMeter } from "@/components/auth/PasswordStrengthMeter";
 import { DEFAULT_SEAL_STATE, type SealState } from "@/components/auth/SealMascot";
 import { AuthShell } from "@/components/AuthShell";
 import { Button } from "@/components/ui/button";
 import { Alert, FieldError, Input, Label } from "@/components/ui/input";
 import { useI18n } from "@/i18n/I18nContext";
 import { api, ApiRequestError, type PublicSiteSettings } from "@/lib/api";
-import { cn } from "@/lib/utils";
-
-function strengthScore(pw: string): number {
-  if (!pw) return 0;
-  let score = 0;
-  if (pw.length >= 10) score++;
-  if (pw.length >= 14) score++;
-  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(pw)).length;
-  if (classes >= 2) score++;
-  if (classes >= 3 && pw.length >= 12) score++;
-  return score;
-}
 
 export function RegisterPage() {
   const { status, user, register } = useAuth();
@@ -50,8 +39,6 @@ export function RegisterPage() {
     return () => controller.abort();
   }, []);
 
-  const score = useMemo(() => strengthScore(password), [password]);
-  const strengthLabel = password ? t.auth.strengthLabels[score] : "";
   const usernameInvalid = username.length > 0 && !/^[A-Za-z0-9_]{3,24}$/.test(username);
 
   if (status === "ready" && user && seal.mood !== "happy") return <Navigate to={next} replace />;
@@ -223,28 +210,12 @@ export function RegisterPage() {
               {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
             </button>
           </div>
-          <div className="flex items-center gap-2 pt-1" aria-live="polite">
-            <div className="flex flex-1 gap-1">
-              {[1, 2, 3, 4].map((i) => (
-                <span
-                  key={i}
-                  className={cn(
-                    "h-1 flex-1 rounded-full bg-[var(--border-strong)] transition-colors",
-                    score >= i &&
-                      (score <= 1
-                        ? "bg-[#d98b8b]"
-                        : score === 2
-                          ? "bg-[#dfc474]"
-                          : "bg-[#5f9ec9]")
-                  )}
-                />
-              ))}
-            </div>
-            <span className="w-16 text-right text-[11px] text-[var(--muted-foreground)]">
-              {strengthLabel}
-            </span>
-          </div>
-          <p className="text-[11px] text-[var(--muted-foreground)]">{t.auth.passwordRule}</p>
+          <PasswordStrengthMeter
+            password={password}
+            compareKind="not-username"
+            compareValue={username}
+            className="mt-2"
+          />
           <FieldError message={fields.password} />
         </div>
 

@@ -2,7 +2,7 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 const fieldBase =
-  "w-full rounded-md border border-[var(--border-strong)] bg-[var(--card)] px-3 text-sm text-[var(--foreground)] placeholder:text-[var(--subtle-foreground)] transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-[#c96b6b] aria-[invalid=true]:ring-[#c96b6b]/25";
+  "w-full rounded-lg border border-[var(--border-strong)] bg-[var(--card)] px-3 text-sm text-[var(--foreground)] placeholder:text-[var(--subtle-foreground)] shadow-[0_1px_2px_rgba(15,28,43,0.03)] transition-[border-color,box-shadow,background-color] hover:border-[#8cb5d7] hover:bg-white focus-visible:border-[var(--primary)] focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-[#c96b6b] aria-[invalid=true]:ring-[#c96b6b]/25";
 
 export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttributes<HTMLInputElement>>(
   ({ className, ...props }, ref) => (
@@ -19,17 +19,10 @@ export const Textarea = React.forwardRef<
 ));
 Textarea.displayName = "Textarea";
 
-export const Select = React.forwardRef<HTMLSelectElement, React.SelectHTMLAttributes<HTMLSelectElement>>(
-  ({ className, ...props }, ref) => (
-    <select ref={ref} className={cn(fieldBase, "h-10 cursor-pointer", className)} {...props} />
-  )
-);
-Select.displayName = "Select";
-
 export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) {
   return (
     <label
-      className={cn("block text-xs font-medium text-[var(--foreground)]", className)}
+      className={cn("mb-1.5 block text-xs font-medium text-[var(--foreground)]", className)}
       {...props}
     />
   );

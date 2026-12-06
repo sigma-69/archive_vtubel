@@ -3,25 +3,42 @@ import { Link } from "react-router-dom";
 import {
   BadgeCheck,
   Check,
-  CheckCircle2,
   ExternalLink,
   HardDrive,
   ImagePlus,
   Palette,
   Save,
   Settings2,
-  Shield,
-  ShieldCheck,
   Trash2,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 import { useAuth } from "@/auth/AuthContext";
+import { setCachedAnnouncementBanner } from "@/components/AnnouncementBanner";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { EmptyState } from "@/components/EmptyState";
+import { FilterPill } from "@/components/FilterBar";
+import { PageHeader, PageShell } from "@/components/PageShell";
 import { RoleBadge } from "@/components/RoleBadge";
-import { SiteHeader } from "@/components/SiteHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { GooeyBlurText } from "@/components/ui/GooeyBlurText";
-import { Alert, Input, Label, Select } from "@/components/ui/input";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Alert, Input, Label } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useI18n } from "@/i18n/I18nContext";
 import {
@@ -103,7 +120,6 @@ export function AdminPage() {
   const [auditRows, setAuditRows] = useState<AuditRow[]>([]);
 
   const [settings, setSettings] = useState<SiteSettings | null>(null);
-  const [settingsSaved, setSettingsSaved] = useState(false);
 
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -186,6 +202,11 @@ export function AdminPage() {
     t.admin.loadError,
   ]);
 
+  const [pendingDelete, setPendingDelete] = useState<{
+    kind: "artwork" | "community";
+    id: string;
+  } | null>(null);
+
   async function reviewArtwork(id: string, decision: "approve" | "reject") {
     setBusyKey(id);
     setError(null);
@@ -194,26 +215,27 @@ export function AdminPage() {
         decision,
         reason: decision === "reject" ? (reasons[id] ?? "").trim() : "",
       });
+      toast.success(
+        decision === "approve"
+          ? isEn
+            ? "Artwork approved."
+            : "Đã duyệt tác phẩm."
+          : isEn
+            ? "Artwork rejected."
+            : "Đã từ chối tác phẩm."
+      );
       await Promise.all([loadStats(), loadArtworks(statusFilter), loadAudit()]);
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t.admin.actionError);
+      const msg = err instanceof ApiRequestError ? err.message : t.admin.actionError;
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusyKey(null);
     }
   }
 
-  async function deleteArtwork(id: string) {
-    if (!window.confirm(t.admin.confirmDelete)) return;
-    setBusyKey(id);
-    setError(null);
-    try {
-      await api.del(`/api/admin/artworks/${id}`);
-      await Promise.all([loadStats(), loadArtworks(statusFilter), loadUsers(), loadAudit()]);
-    } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t.admin.deleteError);
-    } finally {
-      setBusyKey(null);
-    }
+  function deleteArtwork(id: string) {
+    setPendingDelete({ kind: "artwork", id });
   }
 
   async function reviewCommunity(id: string, decision: "approve" | "reject") {
@@ -224,24 +246,49 @@ export function AdminPage() {
         decision,
         reason: decision === "reject" ? (reasons[`comm-${id}`] ?? "").trim() : "",
       });
+      toast.success(
+        decision === "approve"
+          ? isEn
+            ? "Community post approved."
+            : "Đã duyệt bài cộng đồng."
+          : isEn
+            ? "Community post rejected."
+            : "Đã từ chối bài cộng đồng."
+      );
       await Promise.all([loadStats(), loadCommunity(commFilter), loadAudit()]);
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t.admin.actionError);
+      const msg = err instanceof ApiRequestError ? err.message : t.admin.actionError;
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusyKey(null);
     }
   }
 
-  async function deleteCommunity(id: string) {
-    if (!window.confirm(isEn ? "Delete this community post permanently?" : "Xóa vĩnh viễn bài cộng đồng này?"))
-      return;
-    setBusyKey(`comm-${id}`);
+  function deleteCommunity(id: string) {
+    setPendingDelete({ kind: "community", id });
+  }
+
+  async function confirmAdminDelete() {
+    if (!pendingDelete) return;
+    const target = pendingDelete;
+    setBusyKey(target.kind === "artwork" ? target.id : `comm-${target.id}`);
     setError(null);
     try {
-      await api.del(`/api/admin/community/${id}`);
-      await Promise.all([loadStats(), loadCommunity(commFilter), loadUsers(), loadAudit()]);
+      if (target.kind === "artwork") {
+        await api.del(`/api/admin/artworks/${target.id}`);
+        toast.success(isEn ? "Artwork deleted permanently." : "Đã xóa vĩnh viễn tác phẩm.");
+        await Promise.all([loadStats(), loadArtworks(statusFilter), loadUsers(), loadAudit()]);
+      } else {
+        await api.del(`/api/admin/community/${target.id}`);
+        toast.success(isEn ? "Community post deleted." : "Đã xóa vĩnh viễn bài cộng đồng.");
+        await Promise.all([loadStats(), loadCommunity(commFilter), loadUsers(), loadAudit()]);
+      }
+      setPendingDelete(null);
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t.admin.deleteError);
+      const msg = err instanceof ApiRequestError ? err.message : t.admin.deleteError;
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusyKey(null);
     }
@@ -255,9 +302,20 @@ export function AdminPage() {
         decision,
         reason: decision === "reject" ? (reasons[`req-${id}`] ?? "").trim() : "",
       });
+      toast.success(
+        decision === "approve"
+          ? isEn
+            ? "Verification request approved."
+            : "Đã duyệt đơn xác minh."
+          : isEn
+            ? "Verification request rejected."
+            : "Đã từ chối đơn xác minh."
+      );
       await Promise.all([loadStats(), loadRequests(reqFilter), loadUsers(), loadAudit()]);
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t.admin.actionError);
+      const msg = err instanceof ApiRequestError ? err.message : t.admin.actionError;
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusyKey(null);
     }
@@ -271,9 +329,14 @@ export function AdminPage() {
     setError(null);
     try {
       await api.post(`/api/admin/users/${u.id}/role`, patch);
+      toast.success(
+        isEn ? `Updated permissions for @${u.username}.` : `Đã cập nhật quyền cho @${u.username}.`
+      );
       await Promise.all([loadStats(), loadUsers(), loadAudit()]);
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t.admin.statusError);
+      const msg = err instanceof ApiRequestError ? err.message : t.admin.statusError;
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusyKey(null);
     }
@@ -285,9 +348,20 @@ export function AdminPage() {
     setError(null);
     try {
       await api.post(`/api/admin/users/${u.id}/status`, { status: next });
+      toast.success(
+        next === "banned"
+          ? isEn
+            ? `Banned @${u.username}.`
+            : `Đã khóa tài khoản @${u.username}.`
+          : isEn
+            ? `Unbanned @${u.username}.`
+            : `Đã mở khóa tài khoản @${u.username}.`
+      );
       await Promise.all([loadUsers(), loadAudit()]);
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t.admin.statusError);
+      const msg = err instanceof ApiRequestError ? err.message : t.admin.statusError;
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusyKey(null);
     }
@@ -298,18 +372,43 @@ export function AdminPage() {
     if (!settings) return;
     setBusyKey("settings");
     setError(null);
-    setSettingsSaved(false);
     try {
       const res = await api.post<{ settings: SiteSettings }>("/api/admin/settings", settings);
       setSettings(res.settings);
-      setSettingsSaved(true);
+      setCachedAnnouncementBanner(res.settings.announcementBanner ?? "");
+      toast.success(isEn ? "System settings saved." : "Đã lưu cấu hình hệ thống.");
       await loadAudit();
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t.admin.actionError);
+      const msg = err instanceof ApiRequestError ? err.message : t.admin.actionError;
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusyKey(null);
     }
   }
+
+  const statusLabel = (s?: string) =>
+    s === "approved"
+      ? t.admin.statApproved
+      : s === "rejected"
+        ? t.admin.statRejected
+        : t.admin.statPending;
+
+  const categoryLabel = (c?: string) =>
+    c === "vtubel" ? t.artwork.vtubelLabel : t.artwork.fanartLabel;
+
+  const postTypeLabel = (tp?: string) =>
+    tp === "moment"
+      ? isEn
+        ? "Offline & Goods"
+        : "Check-in & Goods"
+      : tp === "prompt"
+        ? isEn
+          ? "Art Prompt"
+          : "Gợi ý vẽ"
+        : isEn
+          ? "VTubel Guestbook"
+          : "Lưu bút VTubel";
 
   const defaultTab = isMod ? "artworks" : "settings";
 
@@ -336,44 +435,25 @@ export function AdminPage() {
         : "Kiểm duyệt tranh, cộng đồng & xác minh";
 
   return (
-    <div className="min-h-screen bg-[var(--background)] text-[var(--foreground)]">
-      <SiteHeader />
-
-      <main className="mx-auto max-w-6xl space-y-6 px-6 py-8 sm:px-10">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] pb-5">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 font-mono-code text-[11px] uppercase tracking-wider text-[var(--primary)]">
-              {isSuperAdmin ? (
-                <ShieldCheck className="h-3.5 w-3.5" />
-              ) : isSystemAdmin ? (
-                <Settings2 className="h-3.5 w-3.5" />
-              ) : (
-                <Shield className="h-3.5 w-3.5" />
-              )}
-              <GooeyBlurText text={consoleEyebrow} variant="ui" animateOnMount />
-            </div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <GooeyBlurText
-                as="h1"
-                text={consoleTitle}
-                variant="display"
-                animateOnMount
-                delayOffsetMs={70}
-                className="text-2xl font-semibold tracking-tight"
-              />
-              {user && <RoleBadge role={user.role} isArtist={user.isArtist} verified={user.verified} />}
-            </div>
-          </div>
-
-          {isSuperAdmin && (
-            <Button asChild size="sm">
-              <Link to="/upload">
-                <ImagePlus className="h-3.5 w-3.5" />
-                {t.admin.uploadOfficial}
-              </Link>
-            </Button>
-          )}
-        </div>
+    <PageShell mainClassName="space-y-6">
+      <PageHeader
+        title={consoleTitle}
+        description={consoleEyebrow}
+        className="mb-0"
+        actions={
+          <>
+            {user && <RoleBadge role={user.role} isArtist={user.isArtist} verified={user.verified} />}
+            {isSuperAdmin && (
+              <Button asChild size="sm">
+                <Link to="/upload">
+                  <ImagePlus className="h-3.5 w-3.5" />
+                  {t.admin.uploadOfficial}
+                </Link>
+              </Button>
+            )}
+          </>
+        }
+      />
 
         {stats && (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -394,13 +474,10 @@ export function AdminPage() {
                 value: `${stats.mods}/${stats.admins}`,
               },
             ].map((s) => (
-              <div
-                key={s.label}
-                className="rounded-lg border border-[var(--border)] bg-[var(--card)] px-3.5 py-2.5"
-              >
+              <Card key={s.label} className="px-4 py-3">
                 <div className="text-[11px] text-[var(--muted-foreground)]">{s.label}</div>
                 <div className="font-mono-code mt-0.5 text-xl font-semibold">{s.value}</div>
-              </div>
+              </Card>
             ))}
           </div>
         )}
@@ -442,31 +519,27 @@ export function AdminPage() {
           {/* 1. Artwork Moderation (Mod + SuperAdmin) */}
           {isMod && (
             <TabsContent value="artworks" className="space-y-4">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {[
                   { key: "pending", label: t.admin.statPending },
                   { key: "approved", label: t.admin.statApproved },
                   { key: "rejected", label: t.admin.statRejected },
                   { key: "all", label: t.admin.filterAll },
                 ].map((opt) => (
-                  <Button
+                  <FilterPill
                     key={opt.key}
-                    type="button"
-                    size="sm"
-                    variant={statusFilter === opt.key ? "default" : "outline"}
+                    active={statusFilter === opt.key}
                     onClick={() => setStatusFilter(opt.key)}
                   >
                     {opt.label}
-                  </Button>
+                  </FilterPill>
                 ))}
               </div>
 
               {artworks.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--card)] py-12 text-center text-xs text-[var(--muted-foreground)]">
-                  {t.admin.emptyList}
-                </div>
+                <EmptyState className="py-12" title={t.admin.emptyList} />
               ) : (
-                <div className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--card)]">
+                <Card className="divide-y divide-[var(--border)] overflow-hidden">
                   {artworks.map((item) => (
                     <div
                       key={item.id}
@@ -477,7 +550,7 @@ export function AdminPage() {
                           href={item.imageUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="h-20 w-24 shrink-0 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--secondary)]"
+                          className="h-20 w-24 shrink-0 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--secondary)]"
                         >
                           <img
                             src={item.thumbUrl}
@@ -489,9 +562,9 @@ export function AdminPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-semibold text-[var(--foreground)]">{item.title}</span>
                             <Badge variant={item.status === "pending" ? "gold" : "secondary"}>
-                              {item.status}
+                              {statusLabel(item.status)}
                             </Badge>
-                            <Badge variant="outline">{item.category}</Badge>
+                            <Badge variant="outline">{categoryLabel(item.category)}</Badge>
                             {item.album && <Badge variant="outline">{item.album}</Badge>}
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
@@ -565,7 +638,7 @@ export function AdminPage() {
                       </div>
                     </div>
                   ))}
-                </div>
+                </Card>
               )}
             </TabsContent>
           )}
@@ -573,31 +646,30 @@ export function AdminPage() {
           {/* 2. Community Post Moderation (Mod + SuperAdmin) */}
           {isMod && (
             <TabsContent value="community" className="space-y-4">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {[
                   { key: "pending", label: t.admin.statPending },
                   { key: "approved", label: t.admin.statApproved },
                   { key: "rejected", label: t.admin.statRejected },
                   { key: "all", label: t.admin.filterAll },
                 ].map((opt) => (
-                  <Button
+                  <FilterPill
                     key={opt.key}
-                    type="button"
-                    size="sm"
-                    variant={commFilter === opt.key ? "default" : "outline"}
+                    active={commFilter === opt.key}
                     onClick={() => setCommFilter(opt.key)}
                   >
                     {opt.label}
-                  </Button>
+                  </FilterPill>
                 ))}
               </div>
 
               {communityPosts.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--card)] py-12 text-center text-xs text-[var(--muted-foreground)]">
-                  {isEn ? "No community posts in this queue." : "Không có bài viết cộng đồng nào ở mục này."}
-                </div>
+                <EmptyState
+                  className="py-12"
+                  title={isEn ? "No community posts in this queue" : "Không có bài viết cộng đồng nào ở mục này"}
+                />
               ) : (
-                <div className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--card)]">
+                <Card className="divide-y divide-[var(--border)] overflow-hidden">
                   {communityPosts.map((post) => (
                     <div
                       key={post.id}
@@ -609,7 +681,7 @@ export function AdminPage() {
                             href={post.imageUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="h-20 w-24 shrink-0 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--secondary)]"
+                            className="h-20 w-24 shrink-0 overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--secondary)]"
                           >
                             <img src={post.thumbUrl} alt={post.title} className="h-full w-full object-cover" />
                           </a>
@@ -618,9 +690,9 @@ export function AdminPage() {
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-semibold">{post.title}</span>
                             <Badge variant={post.status === "pending" ? "gold" : "secondary"}>
-                              {post.status}
+                              {statusLabel(post.status)}
                             </Badge>
-                            <Badge variant="outline">{post.type}</Badge>
+                            <Badge variant="outline">{postTypeLabel(post.type)}</Badge>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
                             <strong>@{post.author.username}</strong>
@@ -685,7 +757,7 @@ export function AdminPage() {
                       </div>
                     </div>
                   ))}
-                </div>
+                </Card>
               )}
             </TabsContent>
           )}
@@ -693,31 +765,30 @@ export function AdminPage() {
           {/* 3. Role & Verified Badge Requests (Mod + SuperAdmin) */}
           {isMod && (
             <TabsContent value="requests" className="space-y-4">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {[
                   { key: "pending", label: t.admin.statPending },
                   { key: "approved", label: t.admin.statApproved },
                   { key: "rejected", label: t.admin.statRejected },
                   { key: "all", label: t.admin.filterAll },
                 ].map((opt) => (
-                  <Button
+                  <FilterPill
                     key={opt.key}
-                    type="button"
-                    size="sm"
-                    variant={reqFilter === opt.key ? "default" : "outline"}
+                    active={reqFilter === opt.key}
                     onClick={() => setReqFilter(opt.key)}
                   >
                     {opt.label}
-                  </Button>
+                  </FilterPill>
                 ))}
               </div>
 
               {requests.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--card)] py-12 text-center text-xs text-[var(--muted-foreground)]">
-                  {isEn ? "No verification requests here." : "Chưa có đơn xác minh nào ở mục này."}
-                </div>
+                <EmptyState
+                  className="py-12"
+                  title={isEn ? "No verification requests here" : "Chưa có đơn xác minh nào ở mục này"}
+                />
               ) : (
-                <div className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--card)]">
+                <Card className="divide-y divide-[var(--border)] overflow-hidden">
                   {requests.map((r) => (
                     <div
                       key={r.id}
@@ -743,7 +814,7 @@ export function AdminPage() {
                                 ? "Verified Checkmark ✓"
                                 : "Xin cấp Tích xanh ✓"}
                           </Badge>
-                          <Badge variant="outline">{r.status}</Badge>
+                          <Badge variant="outline">{statusLabel(r.status)}</Badge>
                         </div>
                         <div className="text-[11px] text-[var(--muted-foreground)]">
                           {r.email} · {formatDate(r.createdAt, locale)} ·{" "}
@@ -802,243 +873,245 @@ export function AdminPage() {
                       )}
                     </div>
                   ))}
-                </div>
+                </Card>
               )}
             </TabsContent>
           )}
 
           {/* 4. System Settings (Admin + SuperAdmin ONLY) */}
           {isSystemAdmin && (
-            <TabsContent value="settings" className="space-y-5">
-              {stats?.storage && (
-                <section className="max-w-2xl space-y-4 rounded-xl border border-[var(--border)] bg-[var(--card)] p-6">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <h2 className="flex items-center gap-2 text-sm font-semibold">
-                        <HardDrive className="h-4 w-4 text-[var(--primary)]" />
-                        {isEn ? "Media Storage & Multi-Provider Routing" : "Lưu trữ ảnh & Định tuyến đa nhà cung cấp"}
-                      </h2>
-                      <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-                        {isEn
-                          ? "Configured via server/.env (local, Cloudflare R2, Backblaze B2). Switching providers keeps all existing artworks readable."
-                          : "Cấu hình qua server/.env (local, Cloudflare R2, Backblaze B2). Đổi nhà cung cấp không ảnh hưởng ảnh cũ."}
-                      </p>
-                    </div>
-                    <Badge variant="secondary" className="font-mono-code text-[10px]">
-                      Max {stats.storage.maxUploadMb} MB / file
-                    </Badge>
-                  </div>
+            <TabsContent value="settings">
+              <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+                {stats?.storage && (
+                  <Card>
+                    <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 space-y-0">
+                      <div className="space-y-1">
+                        <CardTitle className="flex items-center gap-2">
+                          <HardDrive className="h-4 w-4 text-[var(--primary)]" />
+                          {isEn ? "Media Storage & Routing" : "Lưu trữ ảnh & Định tuyến"}
+                        </CardTitle>
+                        <CardDescription>
+                          {isEn
+                            ? "Active providers and quota safety caps configured in server environment."
+                            : "Nhà cung cấp lưu trữ và ngưỡng an toàn đang chạy cho hệ thống."}
+                        </CardDescription>
+                      </div>
+                      <Badge variant="secondary" className="shrink-0 whitespace-nowrap font-mono-code text-[10.5px]">
+                        Max {stats.storage.maxUploadMb} MB / file
+                      </Badge>
+                    </CardHeader>
 
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 text-xs">
-                    <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-paper)]/70 px-3.5 py-2.5">
-                      <div className="text-[11px] text-[var(--muted-foreground)]">
-                        {isEn ? "Active Gallery Storage" : "Kho Phòng Tranh hiện tại"}
-                      </div>
-                      <div className="font-mono-code mt-0.5 text-sm font-semibold uppercase text-[var(--primary)]">
-                        {stats.storage.artworkProvider}
-                      </div>
-                    </div>
-                    <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-paper)]/70 px-3.5 py-2.5">
-                      <div className="text-[11px] text-[var(--muted-foreground)]">
-                        {isEn ? "Active Community Storage" : "Kho Góc Cộng Đồng hiện tại"}
-                      </div>
-                      <div className="font-mono-code mt-0.5 text-sm font-semibold uppercase text-[var(--primary)]">
-                        {stats.storage.communityProvider}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    {stats.storage.byProvider.map((row) => {
-                      const configured = stats.storage!.configuredProviders.includes(row.provider);
-                      const mb = row.bytes / (1024 * 1024);
-                      const capGb = row.softCapBytes ? row.softCapBytes / (1024 * 1024 * 1024) : null;
-                      const capMb = row.softCapBytes ? row.softCapBytes / (1024 * 1024) : 10240;
-                      const pct = Math.min(100, (mb / capMb) * 100);
-                      const nearCap = row.softCapBytes !== null && pct >= 85;
-                      return (
-                        <div
-                          key={row.provider}
-                          className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5 text-xs space-y-1.5"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono-code font-semibold uppercase">{row.provider}</span>
-                              <Badge variant={configured ? "secondary" : "outline"} className="text-[10px]">
-                                {configured
-                                  ? isEn
-                                    ? "Connected"
-                                    : "Đã kết nối"
-                                  : isEn
-                                    ? "Not configured"
-                                    : "Chưa cấu hình"}
-                              </Badge>
-                              {capGb !== null && (
-                                <Badge variant={nearCap ? "gold" : "outline"} className="text-[10px]">
-                                  {isEn
-                                    ? `Soft cap ${capGb.toFixed(1)} GB`
-                                    : `Khóa mềm ${capGb.toFixed(1)} GB`}
-                                </Badge>
-                              )}
-                            </div>
-                            <span className="font-mono-code text-[11px] text-[var(--muted-foreground)]">
-                              {row.artworks} {isEn ? "art" : "tranh"} · {row.communityPosts}{" "}
-                              {isEn ? "posts" : "bài"} · {mb.toFixed(2)} MB
-                              {capGb !== null ? ` / ${capGb.toFixed(1)} GB` : ""}
-                            </span>
+                    <CardContent className="space-y-4">
+                      <div className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
+                        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-paper)]/70 px-3.5 py-2.5">
+                          <div className="text-[11px] text-[var(--muted-foreground)]">
+                            {isEn ? "Active Gallery Storage" : "Kho Phòng Tranh hiện tại"}
                           </div>
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--secondary)]">
+                          <div className="font-mono-code mt-0.5 text-sm font-semibold uppercase text-[var(--primary)]">
+                            {stats.storage.artworkProvider}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-paper)]/70 px-3.5 py-2.5">
+                          <div className="text-[11px] text-[var(--muted-foreground)]">
+                            {isEn ? "Active Community Storage" : "Kho Góc Cộng Đồng hiện tại"}
+                          </div>
+                          <div className="font-mono-code mt-0.5 text-sm font-semibold uppercase text-[var(--primary)]">
+                            {stats.storage.communityProvider}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {stats.storage.byProvider.map((row) => {
+                          const configured = stats.storage!.configuredProviders.includes(row.provider);
+                          const mb = row.bytes / (1024 * 1024);
+                          const capGb = row.softCapBytes ? row.softCapBytes / (1024 * 1024 * 1024) : null;
+                          const capMb = row.softCapBytes ? row.softCapBytes / (1024 * 1024) : 10240;
+                          const pct = Math.min(100, (mb / capMb) * 100);
+                          const nearCap = row.softCapBytes !== null && pct >= 85;
+                          return (
                             <div
-                              className={`h-full rounded-full transition-all ${nearCap ? "bg-[#c97a2b]" : "bg-[var(--primary)]"}`}
-                              style={{ width: `${Math.max(pct, row.bytes > 0 ? 1 : 0)}%` }}
+                              key={row.provider}
+                              className="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--background)] px-3.5 py-2.5 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-mono-code font-semibold uppercase">{row.provider}</span>
+                                  <Badge variant={configured ? "secondary" : "outline"} className="text-[10px]">
+                                    {configured
+                                      ? isEn
+                                        ? "Connected"
+                                        : "Đã kết nối"
+                                      : isEn
+                                        ? "Not configured"
+                                        : "Chưa cấu hình"}
+                                  </Badge>
+                                  {capGb !== null && (
+                                    <Badge variant={nearCap ? "gold" : "outline"} className="text-[10px]">
+                                      {isEn
+                                        ? `Soft cap ${capGb.toFixed(1)} GB`
+                                        : `Khóa mềm ${capGb.toFixed(1)} GB`}
+                                    </Badge>
+                                  )}
+                                </div>
+                                <span className="font-mono-code text-[11px] text-[var(--muted-foreground)]">
+                                  {row.artworks} {isEn ? "art" : "tranh"} · {row.communityPosts}{" "}
+                                  {isEn ? "posts" : "bài"} · {mb.toFixed(2)} MB
+                                  {capGb !== null ? ` / ${capGb.toFixed(1)} GB` : ""}
+                                </span>
+                              </div>
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--secondary)]">
+                                <div
+                                  className={`h-full rounded-full transition-all ${nearCap ? "bg-[#c97a2b]" : "bg-[var(--primary)]"}`}
+                                  style={{ width: `${Math.max(pct, row.bytes > 0 ? 1 : 0)}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+
+                {settings && (
+                  <form onSubmit={onSaveSettings} className="min-w-0">
+                    <Card>
+                      <CardHeader>
+                        <CardTitle className="flex items-center gap-2">
+                          <Settings2 className="h-4 w-4 text-[var(--primary)]" />
+                          {isEn ? "Global Site Controls" : "Cấu hình vận hành toàn hệ thống"}
+                        </CardTitle>
+                        <CardDescription>
+                          {isEn
+                            ? "Managed exclusively by System Admins and Super Admin. Changes take effect immediately."
+                            : "Chỉ Quản trị hệ thống (Admin) và Quản trị tối cao (Super Admin) được thay đổi."}
+                        </CardDescription>
+                      </CardHeader>
+
+                      <CardContent className="space-y-4">
+                        <div className="space-y-2.5">
+                          {(
+                            [
+                              {
+                                key: "registrationOpen",
+                                title: isEn ? "Allow new registrations" : "Mở đăng ký tài khoản mới",
+                                desc: isEn
+                                  ? "Turn off during maintenance or invite-only windows."
+                                  : "Tắt để tạm ngưng đăng ký thành viên mới.",
+                              },
+                              {
+                                key: "uploadsEnabled",
+                                title: isEn ? "Allow gallery artwork uploads" : "Mở tải tranh vào Phòng Tranh",
+                                desc: isEn
+                                  ? "Pauses artist uploads (Super Admin can still publish)."
+                                  : "Tạm khóa tải tranh mới từ họa sĩ (Super Admin vẫn đăng được).",
+                              },
+                              {
+                                key: "communityEnabled",
+                                title: isEn ? "Allow community postcard posts" : "Mở đăng bài tại Góc Cộng Đồng",
+                                desc: isEn
+                                  ? "Pauses new member postcards when disabled."
+                                  : "Tạm ngưng tiếp nhận bưu thiếp mới ở /community.",
+                              },
+                              {
+                                key: "requireApprovalForVerified",
+                                title: isEn
+                                  ? "Emergency: require moderation for Verified ✓"
+                                  : "Khẩn cấp: buộc tài khoản Tích xanh ✓ phải qua duyệt",
+                                desc: isEn
+                                  ? "Temporarily route all submissions through Moderators."
+                                  : "Tạm đưa mọi bài (kể cả Tích xanh ✓) về hàng chờ Kiểm duyệt viên.",
+                              },
+                            ] as const
+                          ).map((toggle) => (
+                            <div
+                              key={toggle.key}
+                              className="flex items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface-paper)]/65 p-3.5"
+                            >
+                              <div>
+                                <div className="text-xs font-medium text-[var(--foreground)]">{toggle.title}</div>
+                                <div className="text-[11px] text-[var(--muted-foreground)]">{toggle.desc}</div>
+                              </div>
+                              <Switch
+                                aria-label={toggle.title}
+                                checked={settings[toggle.key]}
+                                onCheckedChange={(checked) =>
+                                  setSettings((prev) =>
+                                    prev ? { ...prev, [toggle.key]: checked } : prev
+                                  )
+                                }
+                              />
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="space-y-3 pt-1">
+                          <div>
+                            <Label htmlFor="set-pending">
+                              {isEn ? "Max pending items per user (1–50)" : "Giới hạn bài chờ duyệt / người (1–50)"}
+                            </Label>
+                            <Input
+                              id="set-pending"
+                              type="number"
+                              min={1}
+                              max={50}
+                              placeholder="30"
+                              value={settings.maxPendingPerUser ?? ""}
+                              onChange={(e) => {
+                                const raw = e.target.value.trim();
+                                setSettings((prev) =>
+                                  prev ? { ...prev, maxPendingPerUser: raw ? Number(raw) : null } : prev
+                                );
+                              }}
+                            />
+                          </div>
+                          <div>
+                            <Label htmlFor="set-banner">
+                              {isEn ? "Global announcement banner" : "Banner thông báo toàn trang (để trống để ẩn)"}
+                            </Label>
+                            <Input
+                              id="set-banner"
+                              maxLength={200}
+                              placeholder={
+                                isEn ? "e.g. Anniversary Artbook submissions close Friday!" : "vd: Nhận tranh Kỷ niệm đến hết Chủ Nhật!"
+                              }
+                              value={settings.announcementBanner}
+                              onChange={(e) =>
+                                setSettings((prev) =>
+                                  prev ? { ...prev, announcementBanner: e.target.value } : prev
+                                )
+                              }
                             />
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
+                      </CardContent>
 
-              {settings && (
-                <form
-                  onSubmit={onSaveSettings}
-                  className="max-w-2xl space-y-5 rounded-xl border border-[var(--border)] bg-[var(--card)] p-6"
-                >
-                  <div>
-                    <h2 className="text-sm font-semibold flex items-center gap-2">
-                      <Settings2 className="h-4 w-4 text-[var(--primary)]" />
-                      {isEn ? "Global Site Controls" : "Cấu hình vận hành toàn hệ thống"}
-                    </h2>
-                    <p className="mt-0.5 text-xs text-[var(--muted-foreground)]">
-                      {isEn
-                        ? "Managed exclusively by System Admins and Super Admin. Changes take effect immediately across all API endpoints."
-                        : "Chỉ Quản trị hệ thống (Admin) và Quản trị tối cao (Super Admin) được thay đổi. Có hiệu lực tức thì trên toàn hệ thống."}
-                    </p>
-                  </div>
-
-                  {settingsSaved && (
-                    <Alert tone="success" className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 shrink-0" />
-                      {isEn ? "System settings saved." : "Đã lưu cấu hình hệ thống."}
-                    </Alert>
-                  )}
-
-                  <div className="space-y-3">
-                    {(
-                      [
-                        {
-                          key: "registrationOpen",
-                          title: isEn ? "Allow new registrations" : "Mở đăng ký tài khoản mới",
-                          desc: isEn
-                            ? "Turn off during maintenance or invite-only windows."
-                            : "Tắt để tạm ngưng đăng ký thành viên mới.",
-                        },
-                        {
-                          key: "uploadsEnabled",
-                          title: isEn ? "Allow gallery artwork uploads" : "Mở tải tranh vào Phòng Tranh",
-                          desc: isEn
-                            ? "Pauses artist uploads (Super Admin can still publish)."
-                            : "Tạm khóa tải tranh mới từ họa sĩ (Super Admin vẫn đăng được).",
-                        },
-                        {
-                          key: "communityEnabled",
-                          title: isEn ? "Allow community postcard posts" : "Mở đăng bài tại Góc Cộng Đồng",
-                          desc: isEn
-                            ? "Pauses new member postcards when disabled."
-                            : "Tạm ngưng tiếp nhận bưu thiếp mới ở /community.",
-                        },
-                        {
-                          key: "requireApprovalForVerified",
-                          title: isEn
-                            ? "Emergency: require moderation even for Verified ✓ accounts"
-                            : "Khẩn cấp: tạm buộc tài khoản Tích xanh ✓ cũng phải qua duyệt",
-                          desc: isEn
-                            ? "Normally Verified ✓ Users & Artists auto-approve; enable this to temporarily route all submissions through Moderators."
-                            : "Mặc định tài khoản Tích xanh ✓ được tự động duyệt; bật mục này nếu cần tạm đưa mọi bài về hàng chờ Mod.",
-                        },
-                      ] as const
-                    ).map((toggle) => (
-                      <label
-                        key={toggle.key}
-                        className="flex cursor-pointer items-start justify-between gap-4 rounded-lg border border-[var(--border)] bg-[var(--surface-paper)]/65 p-3.5"
-                      >
-                        <div>
-                          <div className="text-xs font-medium text-[var(--foreground)]">{toggle.title}</div>
-                          <div className="text-[11px] text-[var(--muted-foreground)]">{toggle.desc}</div>
-                        </div>
-                        <input
-                          type="checkbox"
-                          checked={settings[toggle.key]}
-                          onChange={(e) =>
-                            setSettings((prev) =>
-                              prev ? { ...prev, [toggle.key]: e.target.checked } : prev
-                            )
-                          }
-                          className="mt-1 h-4 w-4 cursor-pointer accent-[var(--primary)]"
-                        />
-                      </label>
-                    ))}
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div>
-                      <Label htmlFor="set-pending">
-                        {isEn ? "Max pending items per user (1–50)" : "Giới hạn bài chờ duyệt / người (1–50)"}
-                      </Label>
-                      <Input
-                        id="set-pending"
-                        type="number"
-                        min={1}
-                        max={50}
-                        placeholder="30 (default)"
-                        value={settings.maxPendingPerUser ?? ""}
-                        onChange={(e) => {
-                          const raw = e.target.value.trim();
-                          setSettings((prev) =>
-                            prev ? { ...prev, maxPendingPerUser: raw ? Number(raw) : null } : prev
-                          );
-                        }}
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="set-banner">
-                        {isEn ? "Global announcement banner" : "Banner thông báo toàn trang (để trống để ẩn)"}
-                      </Label>
-                      <Input
-                        id="set-banner"
-                        maxLength={200}
-                        placeholder={
-                          isEn ? "e.g. Anniversary Artbook submissions close Friday!" : "vd: Nhận tranh Kỷ niệm đến hết Chủ Nhật!"
-                        }
-                        value={settings.announcementBanner}
-                        onChange={(e) =>
-                          setSettings((prev) =>
-                            prev ? { ...prev, announcementBanner: e.target.value } : prev
-                          )
-                        }
-                      />
-                    </div>
-                  </div>
-
-                  <Button type="submit" size="sm" disabled={busyKey === "settings"}>
-                    <Save className="h-3.5 w-3.5" />
-                    {busyKey === "settings"
-                      ? isEn
-                        ? "Saving…"
-                        : "Đang lưu…"
-                      : isEn
-                        ? "Save System Settings"
-                        : "Lưu cấu hình hệ thống"}
-                  </Button>
-                </form>
-              )}
+                      <CardFooter>
+                        <span className="text-[11px] text-[var(--muted-foreground)]">
+                          {isEn ? "Applies across all endpoints immediately." : "Có hiệu lực tức thì trên toàn hệ thống."}
+                        </span>
+                        <Button type="submit" size="sm" disabled={busyKey === "settings"}>
+                          <Save className="h-3.5 w-3.5" />
+                          {busyKey === "settings"
+                            ? isEn
+                              ? "Saving…"
+                              : "Đang lưu…"
+                            : isEn
+                              ? "Save System Settings"
+                              : "Lưu cấu hình hệ thống"}
+                        </Button>
+                      </CardFooter>
+                    </Card>
+                  </form>
+                )}
+              </div>
             </TabsContent>
           )}
 
           {/* 5. Users & Role Hierarchy Tab */}
           <TabsContent value="users">
-            <div className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--card)]">
+            <Card className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-[var(--border)] bg-[var(--surface-paper)] text-[11px] text-[var(--muted-foreground)]">
                   <tr>
@@ -1086,19 +1159,22 @@ export function AdminPage() {
                           ) : isSuperAdmin ? (
                             <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                               <Select
-                                aria-label="Role"
-                                className="h-7 w-24 py-0 text-[11px]"
                                 disabled={busyKey === `role-${u.id}`}
                                 value={u.role}
-                                onChange={(e) =>
+                                onValueChange={(val) =>
                                   updateUserRole(u, {
-                                    role: e.target.value as "user" | "mod" | "admin",
+                                    role: val as "user" | "mod" | "admin",
                                   })
                                 }
                               >
-                                <option value="user">User</option>
-                                <option value="mod">Mod</option>
-                                <option value="admin">Admin</option>
+                                <SelectTrigger aria-label="Role" className="h-8 w-24 px-2.5 text-xs">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="user">User</SelectItem>
+                                  <SelectItem value="mod">Mod</SelectItem>
+                                  <SelectItem value="admin">Admin</SelectItem>
+                                </SelectContent>
                               </Select>
                               <Button
                                 type="button"
@@ -1236,12 +1312,12 @@ export function AdminPage() {
                   })}
                 </tbody>
               </table>
-            </div>
+            </Card>
           </TabsContent>
 
           {/* 6. Audit Log */}
           <TabsContent value="audit">
-            <div className="overflow-x-auto rounded-lg border border-[var(--border)] bg-[var(--card)]">
+            <Card className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-[var(--border)] bg-[var(--surface-paper)] text-[11px] text-[var(--muted-foreground)]">
                   <tr>
@@ -1268,10 +1344,40 @@ export function AdminPage() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </Card>
           </TabsContent>
         </Tabs>
-      </main>
-    </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => !open && setPendingDelete(null)}
+        title={
+          pendingDelete?.kind === "artwork"
+            ? isEn
+              ? "Delete artwork permanently?"
+              : "Xóa vĩnh viễn tác phẩm?"
+            : isEn
+              ? "Delete community post permanently?"
+              : "Xóa vĩnh viễn bài cộng đồng?"
+        }
+        description={
+          pendingDelete?.kind === "artwork"
+            ? t.admin.confirmDelete
+            : isEn
+              ? "This community post and any attached photo will be removed permanently."
+              : "Bài cộng đồng và ảnh đính kèm (nếu có) sẽ bị xóa vĩnh viễn và không thể khôi phục."
+        }
+        confirmLabel={isEn ? "Delete permanently" : "Xóa vĩnh viễn"}
+        cancelLabel={isEn ? "Cancel" : "Hủy"}
+        busy={Boolean(
+          pendingDelete &&
+            busyKey ===
+              (pendingDelete.kind === "artwork"
+                ? pendingDelete.id
+                : `comm-${pendingDelete.id}`)
+        )}
+        onConfirm={confirmAdminDelete}
+      />
+    </PageShell>
   );
 }

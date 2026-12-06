@@ -132,16 +132,30 @@ export function LetterDrawerFooter({
                 className="text-xs font-medium text-[var(--foreground)]"
               />
               <ul className="space-y-1.5">
-                {col.links.map((lnk, lnkIdx) => (
-                  <li key={`${colIdx}-${lnkIdx}`}>
-                    <Link
-                      to={lnk.to}
-                      className="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
-                    >
-                      <GooeyBlurText text={lnk.label} variant="ui" />
-                    </Link>
-                  </li>
-                ))}
+                {col.links.map((lnk, lnkIdx) => {
+                  const isExternal = /^https?:\/\//i.test(lnk.to);
+                  return (
+                    <li key={`${colIdx}-${lnkIdx}`}>
+                      {isExternal ? (
+                        <a
+                          href={lnk.to}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+                        >
+                          <GooeyBlurText text={lnk.label} variant="ui" />
+                        </a>
+                      ) : (
+                        <Link
+                          to={lnk.to}
+                          className="text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors"
+                        >
+                          <GooeyBlurText text={lnk.label} variant="ui" />
+                        </Link>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           ))}
