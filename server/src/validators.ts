@@ -53,6 +53,12 @@ export const loginSchema = z
   })
   .strict();
 
+/** 6-digit email OTP. Spaces/dashes the user may paste are stripped before validation. */
+export const otpCodeSchema = z
+  .string()
+  .transform((v) => v.replace(/[\s-]/g, ""))
+  .pipe(z.string().regex(/^\d{6}$/, "Mã xác minh gồm đúng 6 chữ số."));
+
 export const changePasswordSchema = z
   .object({
     currentPassword: z.string().min(1).max(128),
@@ -68,15 +74,9 @@ export const forgotPasswordSchema = z
 
 export const resetPasswordSchema = z
   .object({
-    token: z.string().trim().min(20, "Liên kết đặt lại mật khẩu không hợp lệ.").max(128),
+    email: emailSchema,
+    code: otpCodeSchema,
     newPassword: z.string().min(1).max(128),
-  })
-  .strict();
-
-export const changeEmailSchema = z
-  .object({
-    currentPassword: z.string().min(1, "Hãy nhập mật khẩu hiện tại để xác nhận.").max(128),
-    newEmail: emailSchema,
   })
   .strict();
 

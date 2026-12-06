@@ -8,24 +8,23 @@ export interface EmailMessage {
   html: string;
 }
 
+export interface PasswordOtpEmailInput {
+  to: string;
+  username: string;
+  code: string;
+  purpose: "reset";
+  ttlMinutes: number;
+}
+
 export interface Mailer {
   readonly driver: MailDriver;
   send(msg: EmailMessage): Promise<void>;
-  sendPasswordReset(input: {
-    to: string;
-    username: string;
-    resetUrl: string;
-    ttlMinutes: number;
-  }): Promise<void>;
+  /** Sends a 6-digit one-time code for forgot-password recovery. */
+  sendPasswordOtp(input: PasswordOtpEmailInput): Promise<void>;
   sendPasswordChangedNotice(input: {
     to: string;
     username: string;
     method: "reset" | "change";
-  }): Promise<void>;
-  sendEmailChangedNotice(input: {
-    oldEmail: string;
-    newEmail: string;
-    username: string;
   }): Promise<void>;
   verifyConnection(): Promise<{ ok: boolean; detail: string }>;
 }
@@ -59,34 +58,32 @@ function wrapEmailHtml(title: string, bodyHtml: string): string {
 </html>`;
 }
 
-function buildResetEmail(input: {
-  to: string;
-  username: string;
-  resetUrl: string;
-  ttlMinutes: number;
-}): EmailMessage {
+function buildOtpEmail(input: PasswordOtpEmailInput): EmailMessage {
   const safeUser = escapeHtml(input.username);
-  const safeUrl = escapeHtml(input.resetUrl);
-  const subject = "[Project Hải Cẩu] Yêu cầu đặt lại mật khẩu";
+  const code = input.code.replace(/\D/g, "");
+  const subject = `[Project Hải Cẩu] Mã xác minh đặt lại mật khẩu: ${code}`;
   const text = [
     `Xin chào @${input.username},`,
     "",
-    "Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản Project Hải Cẩu của bạn.",
-    `Liên kết dưới đây chỉ dùng được 1 lần và sẽ hết hạn sau ${input.ttlMinutes} phút:`,
+    "Mã xác minh (OTP) để đặt lại mật khẩu tài khoản Project Hải Cẩu của bạn là:",
     "",
-    input.resetUrl,
+    `    ${code}`,
+    "",
+    `Mã chỉ dùng được 1 lần, hết hạn sau ${input.ttlMinutes} phút và sẽ bị vô hiệu nếu nhập sai 5 lần.`,
+    "Tuyệt đối không chia sẻ mã này cho bất kỳ ai, kể cả Quản trị viên.",
     "",
     "Nếu bạn không gửi yêu cầu này, hãy bỏ qua email — mật khẩu hiện tại của bạn vẫn an toàn.",
   ].join("\n");
 
+  const spaced = escapeHtml(code.split("").join(" "));
   const html = wrapEmailHtml(
-    "Đặt lại mật khẩu tài khoản",
+    "Mã xác minh đặt lại mật khẩu",
     `<p style="margin:0 0 12px;">Xin chào <strong>@${safeUser}</strong>,</p>
-     <p style="margin:0 0 16px;">Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản <strong>Project Hải Cẩu</strong> của bạn. Liên kết này chỉ dùng được <strong>1 lần</strong> và sẽ hết hạn sau <strong>${input.ttlMinutes} phút</strong>.</p>
-     <p style="margin:20px 0;text-align:center;">
-       <a href="${safeUrl}" style="display:inline-block;padding:12px 22px;border-radius:10px;background:#2f6fa5;color:#ffffff;text-decoration:none;font-weight:600;">Đặt lại mật khẩu ngay</a>
-     </p>
-     <p style="margin:0 0 10px;font-size:12px;color:#5a748e;word-break:break-all;">Nếu nút không bấm được, hãy sao chép đường dẫn sau vào trình duyệt:<br/>${safeUrl}</p>
+     <p style="margin:0 0 16px;">Dùng mã xác minh dưới đây để <strong>đặt lại mật khẩu</strong> cho tài khoản <strong>Project Hải Cẩu</strong> của bạn. Mã chỉ dùng được <strong>1 lần</strong> và hết hạn sau <strong>${input.ttlMinutes} phút</strong>.</p>
+     <div style="margin:20px 0;text-align:center;">
+       <div style="display:inline-block;padding:14px 26px;border-radius:12px;background:#e9f3fc;border:1px solid #bcd6ec;font-family:'SFMono-Regular',Consolas,'Liberation Mono',monospace;font-size:30px;font-weight:700;letter-spacing:0.18em;color:#1f4f7a;">${spaced}</div>
+     </div>
+     <p style="margin:0 0 10px;font-size:12px;color:#5a748e;">Mã sẽ bị vô hiệu nếu nhập sai 5 lần. Tuyệt đối không chia sẻ mã này cho bất kỳ ai, kể cả Quản trị viên.</p>
      <p style="margin:14px 0 0;font-size:13px;color:#5a748e;">Nếu bạn không thực hiện yêu cầu này, hãy bỏ qua email — mật khẩu hiện tại của bạn không bị thay đổi.</p>`
   );
 
@@ -101,7 +98,7 @@ function buildPasswordChangedEmail(input: {
   const safeUser = escapeHtml(input.username);
   const verb =
     input.method === "reset"
-      ? "vừa được đặt lại qua liên kết khôi phục email"
+      ? "vừa được đặt lại bằng mã xác minh gửi qua email"
       : "vừa được thay đổi trong mục Cài đặt tài khoản";
   const subject = "[Project Hải Cẩu] Cảnh báo bảo mật: Mật khẩu đã được thay đổi";
   const text = [
@@ -124,43 +121,13 @@ function buildPasswordChangedEmail(input: {
   return { to: input.to, subject, text, html };
 }
 
-function buildEmailChangedNotice(input: {
-  oldEmail: string;
-  newEmail: string;
-  username: string;
-}): EmailMessage {
-  const safeUser = escapeHtml(input.username);
-  const safeNew = escapeHtml(input.newEmail);
-  const subject = "[Project Hải Cẩu] Thông báo bảo mật: Email tài khoản đã được thay đổi";
-  const text = [
-    `Xin chào @${input.username},`,
-    "",
-    `Địa chỉ email gắn với tài khoản Project Hải Cẩu của bạn vừa được đổi sang: ${input.newEmail}.`,
-    "Nếu đây không phải là bạn, hãy liên hệ Quản trị viên ngay lập tức.",
-  ].join("\n");
-
-  const html = wrapEmailHtml(
-    "Email tài khoản đã được thay đổi",
-    `<p style="margin:0 0 12px;">Xin chào <strong>@${safeUser}</strong>,</p>
-     <p style="margin:0 0 12px;">Địa chỉ email của tài khoản vừa được cập nhật sang <strong>${safeNew}</strong>.</p>
-     <p style="margin:0;font-size:13px;color:#8a2f2f;">Nếu bạn không thực hiện thay đổi này, vui lòng liên hệ Quản trị viên ngay lập tức.</p>`
-  );
-
-  return { to: input.oldEmail, subject, text, html };
-}
-
 abstract class BaseMailer implements Mailer {
   abstract readonly driver: MailDriver;
   abstract send(msg: EmailMessage): Promise<void>;
   abstract verifyConnection(): Promise<{ ok: boolean; detail: string }>;
 
-  sendPasswordReset(input: {
-    to: string;
-    username: string;
-    resetUrl: string;
-    ttlMinutes: number;
-  }): Promise<void> {
-    return this.send(buildResetEmail(input));
+  sendPasswordOtp(input: PasswordOtpEmailInput): Promise<void> {
+    return this.send(buildOtpEmail(input));
   }
 
   sendPasswordChangedNotice(input: {
@@ -169,14 +136,6 @@ abstract class BaseMailer implements Mailer {
     method: "reset" | "change";
   }): Promise<void> {
     return this.send(buildPasswordChangedEmail(input));
-  }
-
-  sendEmailChangedNotice(input: {
-    oldEmail: string;
-    newEmail: string;
-    username: string;
-  }): Promise<void> {
-    return this.send(buildEmailChangedNotice(input));
   }
 }
 
@@ -290,7 +249,16 @@ class ConsoleMailer extends BaseMailer {
 }
 
 export function createMailer(config: AppConfig, opts: { quietConsole?: boolean } = {}): Mailer {
-  if (config.mail.driver === "smtp") return new SmtpMailer(config);
+  if (config.mail.driver === "smtp") {
+    if (!config.mail.smtp && !config.isProd) {
+      // Dev convenience: MAIL_DRIVER=smtp but SMTP_PASS (Gmail App Password) not filled in yet.
+      console.warn(
+        "[mailer] MAIL_DRIVER=smtp nhưng thiếu SMTP_HOST/SMTP_USER/SMTP_PASS → tạm dùng chế độ console (mã OTP in ra terminal). Điền Gmail App Password vào SMTP_PASS trong server/.env để gửi email thật."
+      );
+      return new ConsoleMailer(opts.quietConsole);
+    }
+    return new SmtpMailer(config);
+  }
   if (config.mail.driver === "resend") return new ResendMailer(config);
   return new ConsoleMailer(opts.quietConsole);
 }

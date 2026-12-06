@@ -164,6 +164,21 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
 );
 CREATE INDEX IF NOT EXISTS password_reset_user ON password_reset_tokens(user_id, created_at);
 
+-- Email OTP codes for forgot-password ('reset') and logged-in password change ('change').
+-- Only salted SHA-256 hashes are stored; rows are single use with an attempt counter.
+CREATE TABLE IF NOT EXISTS password_otps (
+  id         TEXT PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose    TEXT NOT NULL CHECK (purpose IN ('reset','change')),
+  salt       TEXT NOT NULL,
+  code_hash  TEXT NOT NULL,
+  attempts   INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at    INTEGER
+);
+CREATE INDEX IF NOT EXISTS password_otps_user ON password_otps(user_id, purpose, created_at);
+
 CREATE TABLE IF NOT EXISTS artworks (
   id            TEXT PRIMARY KEY,
   user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -27,13 +27,14 @@ async function main() {
   if (!health.ok) process.exit(1);
 
   if (flags.to) {
-    await mailer.sendPasswordReset({
+    await mailer.sendPasswordOtp({
       to: flags.to,
       username: "test_account",
-      resetUrl: `${config.publicAppUrl}/reset-password?token=demo-test-link-only`,
+      code: "123456",
+      purpose: "reset",
       ttlMinutes: Math.round(config.passwordResetTtlMs / 60_000),
     });
-    console.log(`Sent verification email to ${flags.to}`);
+    console.log(`Sent sample OTP email (code 123456, demo only) to ${flags.to}`);
   }
 }
 

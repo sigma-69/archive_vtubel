@@ -10,6 +10,7 @@ import type { StorageDriver } from "../src/storage.js";
 import type { StorageProvider } from "../src/types.js";
 import {
   Client,
+  lastOtp,
   makeJpeg,
   makePng,
   makeWebp,
@@ -374,7 +375,10 @@ describe("C. Login, lockout & session lifecycle", () => {
     assert.equal(weakNew.status, 400);
 
     const NEW_PASS = "Another-Str0ng-Pass!";
-    const ok = await c1.post("/api/auth/change-password", { currentPassword: STRONG, newPassword: NEW_PASS });
+    const ok = await c1.post("/api/auth/change-password", {
+      currentPassword: STRONG,
+      newPassword: NEW_PASS,
+    });
     assert.equal(ok.status, 200);
     assert.ok(ok.body.csrfToken);
     c1.csrf = ok.body.csrfToken;
@@ -1933,7 +1937,7 @@ describe("O. 3-Tier Archival Image Quality & Multi-Provider Storage Routing", ()
 
 // =============================================================================================
 describe("P. Password Reset (OWASP), Security Alerts, Email Change, Sessions & Avatar", () => {
-  it("forgot-password prevents account enumeration, hashes single-use tokens, revokes sessions, and unlocks accounts", async () => {
+  it("forgot-password OTP: no account enumeration, hashed single-use code, revokes sessions, unlocks account", async () => {
     const userClient = new Client(srv);
     const otherDevice = new Client(srv);
     assert.equal((await userClient.register("reset_seal", "reset_seal@example.com", STRONG)).status, 201);
@@ -1957,62 +1961,77 @@ describe("P. Password Reset (OWASP), Security Alerts, Email Change, Sessions & A
     assert.equal(knownRes.status, 200);
     assert.deepEqual(unknownRes.body, knownRes.body, "anti-enumeration: identical body");
 
-    // Only the real active user received a reset email, using canonical publicAppUrl
+    // Only the real active user received an OTP email; response never contains the code
     const newEmails = srv.sentEmails.slice(beforeEmails);
     assert.equal(newEmails.length, 1);
-    assert.equal(newEmails[0].kind, "reset");
+    assert.equal(newEmails[0].kind, "otp");
+    assert.equal(newEmails[0].purpose, "reset");
     assert.equal(newEmails[0].to, "reset_seal@example.com");
-    assert.ok(newEmails[0].resetUrl?.startsWith("https://archive.example.test/reset-password?token="));
+    const code = newEmails[0].code!;
+    assert.match(code, /^\d{6}$/);
+    assert.ok(!knownRes.text.includes(code));
 
-    const token = new URL(newEmails[0].resetUrl!).searchParams.get("token")!;
-    assert.ok(token.length >= 40);
-
-    // Raw token is never stored in DB (only SHA-256 hash)
-    assert.equal(await srv.db.get("SELECT 1 FROM password_reset_tokens WHERE id = ?", token), undefined);
+    // Raw code is never stored in DB (only salted hash)
+    const rows = await srv.db.all<{ code_hash: string }>(
+      "SELECT code_hash FROM password_otps WHERE user_id = (SELECT id FROM users WHERE username = 'reset_seal')"
+    );
+    assert.equal(rows.length, 1);
+    assert.ok(!rows[0].code_hash.includes(code));
+    assert.equal(rows[0].code_hash.length, 64);
 
     // 60s per-user cooldown suppresses duplicate email spam while returning same 200
     const cooldownRes = await new Client(srv).post("/api/auth/forgot-password", {
       email: "reset_seal@example.com",
     });
     assert.equal(cooldownRes.status, 200);
+    assert.deepEqual(cooldownRes.body, knownRes.body);
     assert.equal(srv.sentEmails.length, beforeEmails + 1);
 
-    // Pre-check endpoint reports valid for real token, false for forged token
+    // Unknown email and wrong code give the identical generic error
+    const wrongCode = code === "000000" ? "111111" : "000000";
+    const unknownReset = await new Client(srv).post("/api/auth/reset-password", {
+      email: "nobody_really@example.com",
+      code: wrongCode,
+      newPassword: "N3w-Archival-Seal-2026!",
+    });
+    const wrongReset = await new Client(srv).post("/api/auth/reset-password", {
+      email: "reset_seal@example.com",
+      code: wrongCode,
+      newPassword: "N3w-Archival-Seal-2026!",
+    });
+    assert.equal(unknownReset.status, 400);
+    assert.equal(wrongReset.status, 400);
+    assert.deepEqual(unknownReset.body, wrongReset.body, "anti-enumeration: identical OTP error");
+
+    // Malformed code rejected by validation
     assert.equal(
-      (await new Client(srv).get(`/api/auth/reset-password/verify?token=${encodeURIComponent(token)}`)).body.valid,
-      true
-    );
-    assert.equal(
-      (await new Client(srv).get("/api/auth/reset-password/verify?token=invalid_token_value_1234567890")).body.valid,
-      false
+      (await new Client(srv).post("/api/auth/reset-password", { email: "reset_seal@example.com", code: "12ab", newPassword: "N3w-Archival-Seal-2026!" })).status,
+      400
     );
 
-    // Rejects reusing the current password or weak passwords
+    // Correct code but reused/weak password -> 400 and the code is NOT burned
     assert.equal(
-      (await new Client(srv).post("/api/auth/reset-password", { token, newPassword: STRONG })).status,
+      (await new Client(srv).post("/api/auth/reset-password", { email: "reset_seal@example.com", code, newPassword: STRONG })).status,
       400
     );
     assert.equal(
-      (await new Client(srv).post("/api/auth/reset-password", { token, newPassword: "short" })).status,
+      (await new Client(srv).post("/api/auth/reset-password", { email: "reset_seal@example.com", code, newPassword: "short" })).status,
       400
     );
 
-    // Complete password reset
+    // Complete password reset (code with a space pasted from the email is accepted)
     const freshPass = "N3w-Archival-Seal-2026!";
     const resetRes = await new Client(srv).post("/api/auth/reset-password", {
-      token,
+      email: "Reset_Seal@example.com",
+      code: `${code.slice(0, 3)} ${code.slice(3)}`,
       newPassword: freshPass,
     });
-    assert.equal(resetRes.status, 200);
+    assert.equal(resetRes.status, 200, resetRes.text);
 
-    // Single-use token: replay fails immediately & verify returns false
+    // Single-use: replay fails
     assert.equal(
-      (await new Client(srv).post("/api/auth/reset-password", { token, newPassword: "Another-Str0ng-2026!" })).status,
+      (await new Client(srv).post("/api/auth/reset-password", { email: "reset_seal@example.com", code, newPassword: "Another-Str0ng-2026!" })).status,
       400
-    );
-    assert.equal(
-      (await new Client(srv).get(`/api/auth/reset-password/verify?token=${encodeURIComponent(token)}`)).body.valid,
-      false
     );
 
     // All existing sessions were revoked, old password fails, new password succeeds (lockout cleared)
@@ -2027,19 +2046,19 @@ describe("P. Password Reset (OWASP), Security Alerts, Email Change, Sessions & A
     assert.equal(lastMail.to, "reset_seal@example.com");
   });
 
-  it("forgot-password rejects expired tokens and enforces dedicated IP rate limiting", async () => {
+  it("forgot-password OTP is invalidated after 5 wrong attempts, rejects expired codes, and enforces IP rate limiting", async () => {
     const s = await startServer({ forgotPasswordPerIp: 2 }, true, { passwordResetTtlMs: 1 });
     try {
       const u = new Client(s);
       await u.register("exp_user", "exp_user@example.com", STRONG);
       assert.equal((await new Client(s).post("/api/auth/forgot-password", { email: "exp_user@example.com" })).status, 200);
-      const resetMail = s.sentEmails.find((m) => m.kind === "reset")!;
-      const token = new URL(resetMail.resetUrl!).searchParams.get("token")!;
+      const code = lastOtp(s, "exp_user@example.com", "reset");
 
       await new Promise((r) => setTimeout(r, 15));
       assert.equal(
-        (await new Client(s).post("/api/auth/reset-password", { token, newPassword: "Fresh-Pass-2026!" })).status,
-        400
+        (await new Client(s).post("/api/auth/reset-password", { email: "exp_user@example.com", code, newPassword: "Fresh-Pass-2026!" })).status,
+        400,
+        "expired code must be rejected"
       );
 
       // 2nd request within limit -> 200, 3rd -> 429 with Retry-After
@@ -2050,24 +2069,39 @@ describe("P. Password Reset (OWASP), Security Alerts, Email Change, Sessions & A
     } finally {
       await s.close();
     }
+
+    const s2 = await startServer();
+    try {
+      const u = new Client(s2);
+      await u.register("brute_user", "brute_user@example.com", STRONG);
+      assert.equal((await new Client(s2).post("/api/auth/forgot-password", { email: "brute_user@example.com" })).status, 200);
+      const code = lastOtp(s2, "brute_user@example.com", "reset");
+      const wrong = code === "999999" ? "888888" : "999999";
+      for (let i = 0; i < 5; i++) {
+        const r = await new Client(s2).post("/api/auth/reset-password", {
+          email: "brute_user@example.com",
+          code: wrong,
+          newPassword: "Fresh-Pass-2026!",
+        });
+        assert.equal(r.status, 400);
+        assert.equal(r.body.error.code, "invalid_otp");
+      }
+      // Even the correct code is now dead
+      assert.equal(
+        (await new Client(s2).post("/api/auth/reset-password", { email: "brute_user@example.com", code, newPassword: "Fresh-Pass-2026!" })).status,
+        400
+      );
+      assert.equal((await new Client(s2).login("brute_user", STRONG)).status, 200);
+    } finally {
+      await s2.close();
+    }
   });
 
-  it("change-password rejects same password, change-email requires password & notifies old email, and logout-all keeps current session", async () => {
+  it("change-password rejects same password, rotates sessions, sends alert email, and removed endpoints return 404", async () => {
     const dev1 = new Client(srv);
     const dev2 = new Client(srv);
     assert.equal((await dev1.register("sec_profile", "sec_old@example.com", STRONG)).status, 201);
     assert.equal((await dev2.login("sec_profile", STRONG)).status, 200);
-
-    // Active sessions report 2; logout-all kills dev2 while keeping dev1 alive
-    const sessBefore = await dev1.get("/api/auth/sessions");
-    assert.equal(sessBefore.status, 200);
-    assert.equal(sessBefore.body.activeCount, 2);
-
-    const logoutAll = await dev1.post("/api/auth/logout-all", {});
-    assert.equal(logoutAll.status, 200);
-    assert.equal(logoutAll.body.revokedCount, 1);
-    assert.equal((await dev2.get("/api/me/artworks")).status, 401);
-    assert.equal((await dev1.get("/api/me/artworks")).status, 200);
 
     // Same password rejected on change-password
     assert.equal(
@@ -2075,27 +2109,32 @@ describe("P. Password Reset (OWASP), Security Alerts, Email Change, Sessions & A
       400
     );
 
-    // Email change requires valid password & refuses duplicate email; sends notice to old email
+    // Extra fields (e.g. legacy OTP code) rejected by strict schema
     assert.equal(
-      (await dev1.post("/api/auth/email", { currentPassword: "WrongPassword123!", newEmail: "sec_new@example.com" })).status,
+      (await dev1.post("/api/auth/change-password", { currentPassword: STRONG, newPassword: "Fresh-Seal-Pass-2026!", code: "000000" })).status,
       400
     );
-    assert.equal(
-      (await dev1.post("/api/auth/email", { currentPassword: STRONG, newEmail: "alice@example.com" })).status,
-      409
-    );
 
+    // Valid password change rotates current session, kills other sessions, and sends alert email
     const mailCountBefore = srv.sentEmails.length;
-    const emailRes = await dev1.post("/api/auth/email", {
+    const ok = await dev1.post("/api/auth/change-password", {
       currentPassword: STRONG,
-      newEmail: "sec_new@example.com",
+      newPassword: "Fresh-Seal-Pass-2026!",
     });
-    assert.equal(emailRes.status, 200);
-    assert.equal(emailRes.body.user.email, "sec_new@example.com");
+    assert.equal(ok.status, 200, ok.text);
+    dev1.csrf = ok.body.csrfToken;
+    assert.equal((await dev2.get("/api/me/artworks")).status, 401, "other session revoked");
+    assert.equal((await dev1.get("/api/me/artworks")).status, 200, "current session survives");
 
     const notice = srv.sentEmails[mailCountBefore];
-    assert.equal(notice.kind, "email_changed");
+    assert.equal(notice.kind, "password_changed");
     assert.equal(notice.to, "sec_old@example.com");
+
+    // Removed legacy endpoints are unreachable
+    assert.equal((await dev1.post("/api/auth/email", { currentPassword: "Fresh-Seal-Pass-2026!", newEmail: "sec_new@example.com" })).status, 404);
+    assert.equal((await dev1.get("/api/auth/sessions")).status, 404);
+    assert.equal((await dev1.post("/api/auth/logout-all", {})).status, 404);
+    assert.equal((await dev1.post("/api/auth/change-password/request-otp", { currentPassword: "Fresh-Seal-Pass-2026!" })).status, 404);
   });
 
   it("avatar upload strips EXIF, re-encodes to 256x256 WebP, streams hardened media, and cleans up on removal", async () => {

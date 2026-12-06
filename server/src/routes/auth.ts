@@ -18,8 +18,6 @@ import {
   createSession,
   deleteSessionByToken,
   deleteUserSessions,
-  hashToken,
-  newToken,
   setSessionCookie,
 } from "../sessions.js";
 import {
@@ -33,9 +31,15 @@ import {
   publicUser,
 } from "../services.js";
 import type { MediaStorage } from "../storage.js";
-import type { PasswordResetTokenRow, UserRow } from "../types.js";
+import type { UserRow } from "../types.js";
 import {
-  changeEmailSchema,
+  checkOtp,
+  consumeOtp,
+  discardOtp,
+  issueOtp,
+  otpThrottle,
+} from "../otp.js";
+import {
   changePasswordSchema,
   forgotPasswordSchema,
   isReservedUsername,
@@ -47,8 +51,9 @@ import {
 
 const LOGIN_FAILED = "Thông tin đăng nhập không đúng, hoặc tài khoản tạm khóa do nhập sai nhiều lần.";
 const RESET_REQUEST_OK =
-  "Nếu email này khớp với một tài khoản đang hoạt động, chúng tôi đã gửi hướng dẫn đặt lại mật khẩu (hiệu lực 15 phút). Hãy kiểm tra cả hộp thư Spam.";
-const RESET_COOLDOWN_MS = 60 * 1000;
+  "Nếu email này khớp với một tài khoản đang hoạt động, chúng tôi đã gửi mã xác minh 6 số (hiệu lực 10 phút). Hãy kiểm tra cả hộp thư Spam.";
+const RESET_OTP_INVALID =
+  "Mã xác minh không đúng, đã hết hạn hoặc đã bị vô hiệu. Hãy kiểm tra lại hoặc gửi mã mới.";
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 
 export function authRoutes(
@@ -158,28 +163,6 @@ export function authRoutes(
     res.json({ ok: true });
   });
 
-  router.get("/sessions", requireAuth, async (_req, res) => {
-    const auth = getAuth(res)!;
-    const now = Date.now();
-    const row = await db.get<{ c: number }>(
-      "SELECT COUNT(*) AS c FROM sessions WHERE user_id = ? AND expires_at >= ? AND last_seen_at >= ?",
-      auth.user.id,
-      now,
-      now - config.sessionTtlMs
-    );
-    res.json({
-      activeCount: Math.max(1, Number(row?.c ?? 1)),
-      currentCreatedAt: auth.session.created_at,
-    });
-  });
-
-  router.post("/logout-all", requireAuth, async (_req, res) => {
-    const auth = getAuth(res)!;
-    const revokedCount = await deleteUserSessions(db, auth.user.id, auth.session.id);
-    await audit(db, auth.user.id, "user.logout_other_sessions", String(auth.user.id), String(revokedCount));
-    res.json({ ok: true, revokedCount });
-  });
-
   router.post("/profile", requireAuth, async (req, res) => {
     const auth = getAuth(res)!;
     const body = parseInput(profileUpdateSchema, req.body);
@@ -207,47 +190,6 @@ export function authRoutes(
       commission_status: commissionStatus,
     };
     res.json({ user: publicUser(updated) });
-  });
-
-  router.post("/email", requireAuth, limiters.login, async (req, res) => {
-    const auth = getAuth(res)!;
-    const body = parseInput(changeEmailSchema, req.body);
-
-    const ok = await verifyPassword(body.currentPassword, auth.user.password_hash);
-    if (!ok) {
-      const msg = "Mật khẩu hiện tại không đúng.";
-      throw new ApiError(400, "validation", msg, { currentPassword: msg });
-    }
-
-    const nextEmail = body.newEmail.toLowerCase();
-    if (nextEmail === auth.user.email.toLowerCase()) {
-      const msg = "Email mới phải khác địa chỉ email hiện tại.";
-      throw new ApiError(400, "validation", msg, { newEmail: msg });
-    }
-
-    const oldEmail = auth.user.email;
-    try {
-      await db.run("UPDATE users SET email = ? WHERE id = ?", nextEmail, auth.user.id);
-    } catch (err) {
-      if (err instanceof Error && /UNIQUE/i.test(err.message)) {
-        const msg = "Địa chỉ email này đã được sử dụng bởi tài khoản khác.";
-        throw new ApiError(409, "email_taken", msg, { newEmail: msg });
-      }
-      throw err;
-    }
-
-    await audit(db, auth.user.id, "user.email_change", String(auth.user.id));
-    await mailer
-      .sendEmailChangedNotice({
-        oldEmail,
-        newEmail: nextEmail,
-        username: auth.user.username,
-      })
-      .catch((err) =>
-        console.error("[mailer] email-change notice failed:", err instanceof Error ? err.message : err)
-      );
-
-    res.json({ user: publicUser({ ...auth.user, email: nextEmail }) });
   });
 
   router.post(
@@ -316,6 +258,9 @@ export function authRoutes(
     res.json({ user: publicUser({ ...auth.user, avatar_key: null }) });
   });
 
+  const otpTtlMinutes = () => Math.max(1, Math.round(config.passwordResetTtlMs / 60_000));
+
+  /** Logged-in password change: verify current password, rotate all sessions, and send alert email. */
   router.post("/change-password", requireAuth, limiters.login, async (req, res) => {
     const auth = getAuth(res)!;
     const body = parseInput(changePasswordSchema, req.body);
@@ -358,14 +303,12 @@ export function authRoutes(
   });
 
   /**
-   * OWASP-compliant password reset request:
-   * - Identical HTTP 200 response regardless of whether email exists, is banned, or is in cooldown.
-   * - Never leaks raw token in response; stores only SHA-256 hash with 15-minute single-use TTL.
-   * - Reset URL is built strictly from `config.publicAppUrl` (Host-header poisoning defence).
+   * OWASP-compliant forgot-password (email OTP):
+   * - Identical HTTP 200 response regardless of whether the email exists, is banned, or is in cooldown.
+   * - Emails a 6-digit single-use code; only a salted hash is stored (10-minute TTL, 5 wrong tries max).
    */
   router.post("/forgot-password", limiters.forgotPassword, async (req, res) => {
     const body = parseInput(forgotPasswordSchema, req.body);
-    const now = Date.now();
     const user = await db.get<UserRow>(
       "SELECT * FROM users WHERE email = ? COLLATE NOCASE",
       body.email.toLowerCase()
@@ -376,90 +319,45 @@ export function authRoutes(
       return void res.json({ ok: true, message: RESET_REQUEST_OK });
     }
 
-    const recent = await db.get<{ created_at: number }>(
-      "SELECT created_at FROM password_reset_tokens WHERE user_id = ? ORDER BY created_at DESC LIMIT 1",
-      user.id
-    );
-    if (recent && now - recent.created_at < RESET_COOLDOWN_MS) {
+    const throttle = await otpThrottle(db, user.id, "reset");
+    if (!throttle.ok) {
       return void res.json({ ok: true, message: RESET_REQUEST_OK });
     }
 
-    const rawToken = newToken();
-    const tokenHash = hashToken(rawToken);
-    const expiresAt = now + config.passwordResetTtlMs;
-
-    await db.run("DELETE FROM password_reset_tokens WHERE user_id = ? AND used_at IS NULL", user.id);
-    await db.run(
-      "INSERT INTO password_reset_tokens (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-      tokenHash,
-      user.id,
-      now,
-      expiresAt
-    );
-
-    const resetUrl = `${config.publicAppUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
-    const ttlMinutes = Math.max(1, Math.round(config.passwordResetTtlMs / 60_000));
-
+    const otp = await issueOtp(db, user.id, "reset", config.passwordResetTtlMs);
     try {
-      await mailer.sendPasswordReset({
+      await mailer.sendPasswordOtp({
         to: user.email,
         username: user.username,
-        resetUrl,
-        ttlMinutes,
+        code: otp.code,
+        purpose: "reset",
+        ttlMinutes: otpTtlMinutes(),
       });
       await audit(db, user.id, "user.password_reset_requested", String(user.id));
     } catch (err) {
-      await db.run("DELETE FROM password_reset_tokens WHERE id = ?", tokenHash);
-      console.error("[mailer] password-reset send failed:", err instanceof Error ? err.message : err);
+      await discardOtp(db, otp.id);
+      console.error("[mailer] password-reset OTP send failed:", err instanceof Error ? err.message : err);
     }
 
     res.json({ ok: true, message: RESET_REQUEST_OK });
   });
 
-  router.get("/reset-password/verify", limiters.login, async (req, res) => {
-    const token = typeof req.query.token === "string" ? req.query.token.trim() : "";
-    if (token.length < 20 || token.length > 128) {
-      return void res.json({ valid: false });
-    }
-    const row = await db.get<{ expires_at: number; used_at: number | null; status: string }>(
-      `SELECT t.expires_at, t.used_at, u.status
-         FROM password_reset_tokens t
-         JOIN users u ON u.id = t.user_id
-        WHERE t.id = ?`,
-      hashToken(token)
-    );
-    const valid = Boolean(
-      row && row.used_at === null && row.expires_at > Date.now() && row.status === "active"
-    );
-    res.json({ valid });
-  });
-
+  /** Completes forgot-password with email + OTP + new password. Errors never reveal whether the email exists. */
   router.post("/reset-password", limiters.login, async (req, res) => {
     const body = parseInput(resetPasswordSchema, req.body);
-    const now = Date.now();
-    const tokenHash = hashToken(body.token);
-
-    const row = await db.get<PasswordResetTokenRow>(
-      "SELECT * FROM password_reset_tokens WHERE id = ?",
-      tokenHash
+    const user = await db.get<UserRow>(
+      "SELECT * FROM users WHERE email = ? COLLATE NOCASE",
+      body.email.toLowerCase()
     );
-    if (!row || row.used_at !== null || row.expires_at <= now) {
-      return sendError(
-        res,
-        400,
-        "invalid_reset_token",
-        "Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng gửi yêu cầu mới."
-      );
+
+    if (!user || user.status !== "active") {
+      throw new ApiError(400, "invalid_otp", RESET_OTP_INVALID, { code: RESET_OTP_INVALID });
     }
 
-    const user = await db.get<UserRow>("SELECT * FROM users WHERE id = ?", row.user_id);
-    if (!user || user.status !== "active") {
-      return sendError(
-        res,
-        400,
-        "invalid_reset_token",
-        "Liên kết đặt lại mật khẩu không hợp lệ hoặc tài khoản đã bị khóa."
-      );
+    const check = await checkOtp(db, user.id, "reset", body.code);
+    if (!check.ok) {
+      // Same generic message as the unknown-email branch (no attempts counter) to avoid enumeration.
+      throw new ApiError(400, "invalid_otp", RESET_OTP_INVALID, { code: RESET_OTP_INVALID });
     }
 
     const policy = passwordPolicyError(body.newPassword, {
@@ -474,18 +372,8 @@ export function authRoutes(
     }
 
     // Atomic single-use claim prevents concurrent double-redemption.
-    const claimed = await db.run(
-      "UPDATE password_reset_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL",
-      now,
-      tokenHash
-    );
-    if (claimed.changes !== 1) {
-      return sendError(
-        res,
-        400,
-        "invalid_reset_token",
-        "Liên kết đặt lại mật khẩu này đã được sử dụng. Vui lòng gửi yêu cầu mới."
-      );
+    if (!(await consumeOtp(db, check.otpId))) {
+      throw new ApiError(400, "invalid_otp", RESET_OTP_INVALID, { code: RESET_OTP_INVALID });
     }
 
     const hash = await hashPassword(body.newPassword);

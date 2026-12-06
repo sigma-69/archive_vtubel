@@ -114,6 +114,8 @@ export async function purgeExpiredSessions(db: Db, config: AppConfig): Promise<v
     now - config.sessionTtlMs
   );
   await db.run("DELETE FROM password_reset_tokens WHERE expires_at < ? OR used_at IS NOT NULL", now);
+  // Keep spent OTP rows for 1h so the per-user hourly cap still counts them.
+  await db.run("DELETE FROM password_otps WHERE created_at < ?", now - 60 * 60 * 1000);
 }
 
 export async function lookupSession(

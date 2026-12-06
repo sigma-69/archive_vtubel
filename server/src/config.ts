@@ -78,7 +78,7 @@ export interface AppConfig {
   trustProxy: boolean;
   /** Idle session lifetime. Absolute lifetime is 4x this value. */
   sessionTtlMs: number;
-  /** Password reset token lifetime in ms (default 15 minutes). */
+  /** Email OTP lifetime in ms for forgot/change password (default 10 minutes). */
   passwordResetTtlMs: number;
   limits: RateLimits;
   storage: StorageConfig;
@@ -196,7 +196,8 @@ const DEFAULT_LIMITS: RateLimits = {
 
 function readMailConfig(): MailConfig {
   const smtpUser = process.env.SMTP_USER?.trim() ?? "";
-  const smtpPass = process.env.SMTP_PASS?.trim() ?? "";
+  // Google shows App Passwords as "abcd efgh ijkl mnop"; the spaces are not part of the secret.
+  const smtpPass = (process.env.SMTP_PASS ?? "").replace(/\s+/g, "");
   const smtpHost =
     process.env.SMTP_HOST?.trim() || (smtpUser.toLowerCase().endsWith("@gmail.com") ? "smtp.gmail.com" : "");
   const smtpPort = Number(process.env.SMTP_PORT ?? 465);
@@ -312,7 +313,7 @@ export function loadConfig(overrides: ConfigOverrides = {}): AppConfig {
     clientDistDir,
     trustProxy: overrides.trustProxy ?? process.env.TRUST_PROXY === "1",
     sessionTtlMs: overrides.sessionTtlMs ?? 7 * 24 * 60 * 60 * 1000,
-    passwordResetTtlMs: overrides.passwordResetTtlMs ?? 15 * 60 * 1000,
+    passwordResetTtlMs: overrides.passwordResetTtlMs ?? 10 * 60 * 1000,
     limits: { ...DEFAULT_LIMITS, maxUploadBytes, ...overrides.limits },
     storage: {
       ...defaultStorage,

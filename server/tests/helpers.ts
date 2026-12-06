@@ -14,8 +14,9 @@ import type { StorageDriver } from "../src/storage.js";
 import type { StorageProvider } from "../src/types.js";
 
 export interface RecordedEmail extends EmailMessage {
-  kind: "reset" | "password_changed" | "email_changed" | "raw";
-  resetUrl?: string;
+  kind: "otp" | "password_changed" | "raw";
+  code?: string;
+  purpose?: "reset";
 }
 
 export interface TestServer {
@@ -43,14 +44,15 @@ function createTestMailer(sentEmails: RecordedEmail[]): Mailer {
     async send(msg) {
       sentEmails.push({ ...msg, kind: "raw" });
     },
-    async sendPasswordReset(input) {
+    async sendPasswordOtp(input) {
       sentEmails.push({
-        kind: "reset",
+        kind: "otp",
         to: input.to,
-        subject: "Password Reset",
-        text: input.resetUrl,
-        html: input.resetUrl,
-        resetUrl: input.resetUrl,
+        subject: `Password OTP (${input.purpose})`,
+        text: input.code,
+        html: input.code,
+        code: input.code,
+        purpose: input.purpose,
       });
     },
     async sendPasswordChangedNotice(input) {
@@ -60,15 +62,6 @@ function createTestMailer(sentEmails: RecordedEmail[]): Mailer {
         subject: `Password Changed (${input.method})`,
         text: input.username,
         html: input.username,
-      });
-    },
-    async sendEmailChangedNotice(input) {
-      sentEmails.push({
-        kind: "email_changed",
-        to: input.oldEmail,
-        subject: "Email Changed",
-        text: input.newEmail,
-        html: input.newEmail,
       });
     },
     async verifyConnection() {
@@ -320,4 +313,13 @@ export async function seedSuperadmin(srv: TestServer, password = "Adm1n-Pass-Phr
     password,
     role: "superadmin",
   });
+}
+
+/** Returns the most recent OTP code emailed to `to` for `purpose` (test mailer only). */
+export function lastOtp(srv: TestServer, to: string, purpose: "reset" = "reset"): string {
+  for (let i = srv.sentEmails.length - 1; i >= 0; i--) {
+    const m = srv.sentEmails[i];
+    if (m.kind === "otp" && m.purpose === purpose && m.to === to) return m.code!;
+  }
+  throw new Error(`no ${purpose} OTP sent to ${to}`);
 }
